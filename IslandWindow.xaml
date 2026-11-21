@@ -1,0 +1,450 @@
+﻿<Window x:Class="DynamicIsland.IslandWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DynamicIsland"
+        Title="Dynamic Island" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
+        Width="740" Height="40" UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+  <Window.Resources>
+    <CornerRadius x:Key="BlockR">18</CornerRadius>
+    <SolidColorBrush x:Key="PanelBg" Color="#12FFFFFF"/>
+    <SolidColorBrush x:Key="CardBg" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="SoftBg" Color="#16FFFFFF"/>
+    <SolidColorBrush x:Key="RowBg" Color="#18FFFFFF"/>
+    <SolidColorBrush x:Key="CircleBg" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="HoverBg" Color="#26FFFFFF"/>
+    <SolidColorBrush x:Key="SelBg" Color="#2AFFFFFF"/>
+    <SolidColorBrush x:Key="TrackBg" Color="#33FFFFFF"/>
+    <SolidColorBrush x:Key="LineBg" Color="#40FFFFFF"/>
+    <ControlTemplate x:Key="TileTpl" TargetType="Button">
+      <Border x:Name="b" Background="{DynamicResource CardBg}" CornerRadius="{DynamicResource BlockR}" Padding="10">
+        <ContentPresenter/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource HoverBg}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#34FFFFFF"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style x:Key="Flat" TargetType="Button">
+      <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource HoverBg}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#38FFFFFF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Card" TargetType="Button">
+      <Setter Property="Foreground" Value="White"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Margin" Value="4"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="{DynamicResource CardBg}" CornerRadius="{DynamicResource BlockR}" Padding="10,6">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource SelBg}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#3AFFFFFF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="PlayBtn" TargetType="Button">
+      <Setter Property="Width" Value="42"/><Setter Property="Height" Value="42"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="#F4F4F8" CornerRadius="21">
+            <TextBlock Text="{TemplateBinding Content}" Foreground="#101014" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"/></Border>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="White"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="TabBtn" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="White"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="b" CornerRadius="18" Padding="12,8" Margin="0,0,4,0" Background="Transparent">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="{TemplateBinding Tag}" FontSize="15" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#C9CBD8" x:Name="g"/>
+              <Border x:Name="lblBox" ClipToBounds="True" MaxWidth="0">
+                <TextBlock Text="{TemplateBinding Content}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+              </Border>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource SoftBg}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="g" Property="Foreground" Value="White"/>
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="lblBox" Storyboard.TargetProperty="MaxWidth" To="140" Duration="0:0:0.26"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="lblBox" Storyboard.TargetProperty="MaxWidth" To="0" Duration="0:0:0.26"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid x:Name="Island" VerticalAlignment="Top" HorizontalAlignment="Center" Width="320" Height="34"
+        TextElement.FontFamily="Segoe UI Variable Text, Segoe UI" TextElement.Foreground="White">
+    <Path x:Name="ShapePath" Fill="#08080B"/>
+    <Path x:Name="CombPath" IsHitTestVisible="False" Visibility="Collapsed"/>
+    <Path x:Name="GlowPath" IsHitTestVisible="False" Visibility="Collapsed"/>
+    <Grid x:Name="Clipper" Margin="14,0,14,0">
+
+      <!-- Карточка-уведомление -->
+      <Grid x:Name="ToastCard" Visibility="Collapsed" Width="452" Height="80" VerticalAlignment="Top" HorizontalAlignment="Center">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Border x:Name="CardIconBox" Width="46" Height="46" CornerRadius="23" Background="{DynamicResource CircleBg}" Margin="16,0,0,4" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+          <TextBlock x:Name="CardIcon" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Segoe UI Emoji, Segoe UI"/>
+        </Border>
+        <StackPanel Grid.Column="1" Margin="14,0,8,4" VerticalAlignment="Center">
+          <TextBlock x:Name="CardTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="CardSub" FontSize="13" Foreground="#9AA0B4" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <StackPanel x:Name="CardActions" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,4"/>
+      </Grid>
+
+      <!-- Компактный вид -->
+      <StackPanel x:Name="Mini" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Top" Height="34">
+        <ContentControl x:Name="MiniChar" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False"/>
+        <TextBlock x:Name="MiniHello" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" Visibility="Collapsed" Opacity="0"/>
+        <Border x:Name="MiniCoverBox" Width="22" Height="22" CornerRadius="6" Background="{DynamicResource CircleBg}" ClipToBounds="True" Margin="0,0,10,0" VerticalAlignment="Center" Visibility="Hidden">
+          <Image x:Name="MiniCover" Stretch="UniformToFill"/>
+        </Border>
+        <TextBlock x:Name="MiniClock" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <TextBlock x:Name="MiniDate" FontSize="13" Foreground="#C9CBD8" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        <TextBlock x:Name="MiniFlower" Text="🌼" FontSize="13" FontFamily="Segoe UI Emoji, Segoe UI" VerticalAlignment="Center" Margin="12,0" Visibility="Collapsed"/>
+        <Rectangle x:Name="MiniSep" Width="1" Height="14" Fill="{DynamicResource LineBg}" Margin="12,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="MiniWx" FontSize="15" VerticalAlignment="Center" FontFamily="Segoe UI Emoji, Segoe UI" Text="…"/>
+        <StackPanel x:Name="Eq" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Hidden">
+          <Rectangle x:Name="Eq1" Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Fill="#8FA8FF" RenderTransformOrigin="0.5,1" Margin="0,0,2,0"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.5"/></Rectangle.RenderTransform></Rectangle>
+          <Rectangle x:Name="Eq2" Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Fill="#8FA8FF" RenderTransformOrigin="0.5,1" Margin="0,0,2,0"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.8"/></Rectangle.RenderTransform></Rectangle>
+          <Rectangle x:Name="Eq3" Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Fill="#8FA8FF" RenderTransformOrigin="0.5,1"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.6"/></Rectangle.RenderTransform></Rectangle>
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Раскрытый вид -->
+      <Grid x:Name="Body" Width="644" Height="352" Margin="0,10,0,0" VerticalAlignment="Top" HorizontalAlignment="Center" Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,0">
+        <Grid.RenderTransform><ScaleTransform x:Name="BodyScale" ScaleX="0.96" ScaleY="0.96"/></Grid.RenderTransform>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid x:Name="TabLayer" HorizontalAlignment="Left">
+            <Border x:Name="TabHighlight" CornerRadius="18" Background="{DynamicResource SelBg}" HorizontalAlignment="Left" Width="0" Margin="0,0,4,0">
+              <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+            </Border>
+            <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="TabHome" Style="{StaticResource TabBtn}" Tag="&#xE80F;" Content="Главная" IsChecked="True" GroupName="t" Checked="Tab_Checked"/>
+            <RadioButton x:Name="TabClip" Style="{StaticResource TabBtn}" Tag="&#xE77F;" Content="Буфер" GroupName="t" Checked="Tab_Checked"/>
+            <RadioButton x:Name="TabText" Style="{StaticResource TabBtn}" Tag="&#xE8D2;" Content="Текст" GroupName="t" Checked="Tab_Checked"/>
+            <RadioButton x:Name="TabNotes" Style="{StaticResource TabBtn}" Tag="&#xE70F;" Content="Заметки" GroupName="t" Checked="Tab_Checked"/>
+            <RadioButton x:Name="TabWeather" Style="{StaticResource TabBtn}" Tag="&#xE753;" Content="Погода" GroupName="t" Checked="Tab_Checked"/>
+            <RadioButton x:Name="TabControl" Style="{StaticResource TabBtn}" Tag="&#xE9E9;" Content="Управление" GroupName="t" Checked="Tab_Checked"/>
+            </StackPanel>
+          </Grid>
+          <StackPanel Grid.Column="1" Orientation="Horizontal">
+            <Button x:Name="BtnPin" Style="{StaticResource Flat}" Width="34" Height="34" Content="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Click="Pin_Click" ToolTip="Не сворачивать"/>
+            <Button x:Name="BtnSettings" Style="{StaticResource Flat}" Width="34" Height="34" Content="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Click="Settings_Click" ToolTip="Настройки"/>
+            <Button x:Name="BtnQuit" Style="{StaticResource Flat}" Width="28" Height="28" Content="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Opacity="0.5" VerticalAlignment="Center" Margin="2,0,0,0" Click="Quit_Click" ToolTip="Закрыть программу"/>
+          </StackPanel>
+        </Grid>
+
+        <Grid x:Name="Pages" Grid.Row="1" Margin="0,8,0,0">
+
+          <!-- ГЛАВНАЯ -->
+          <Grid x:Name="PageHome">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="HomeToolsCol" Width="236"/></Grid.ColumnDefinitions>
+            <Grid x:Name="HomeLeft" Margin="0,0,8,0">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <!-- время и дата сверху главной; справа — погода -->
+              <Grid x:Name="HomeHeader" Margin="6,0,6,8">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                  <TextBlock x:Name="HomeTime" FontSize="30" FontWeight="SemiBold" Text="00:00"/>
+                  <TextBlock x:Name="HomeDate" FontSize="14" Opacity="0.6" Margin="12,0,0,6" VerticalAlignment="Bottom"/>
+                </StackPanel>
+                <TextBlock x:Name="HomeWx" HorizontalAlignment="Right" VerticalAlignment="Bottom" FontSize="14" Opacity="0.6" Margin="0,0,0,6"/>
+              </Grid>
+              <Border x:Name="MusicCard" Grid.Row="1" CornerRadius="{DynamicResource BlockR}" Padding="14" Background="{DynamicResource PanelBg}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <!-- размытая обложка во всю карточку: только в «Минимализме», когда играет музыка -->
+                  <Image x:Name="CoverBg" Grid.ColumnSpan="2" Margin="-14" Stretch="UniformToFill" Opacity="0.32"
+                         Visibility="Collapsed" IsHitTestVisible="False"/>
+                  <Border x:Name="CoverBox" Width="112" Height="112" CornerRadius="14" Background="{DynamicResource CircleBg}" ClipToBounds="True" VerticalAlignment="Center">
+                    <Grid>
+                      <TextBlock x:Name="CoverNote" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="34" Opacity="0.35"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <Image x:Name="Cover" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Grid>
+                  </Border>
+                  <StackPanel x:Name="MusicText" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="МУЗЫКА" FontSize="11" Foreground="#9AA0B4"/>
+                    <TextBlock x:Name="MTitle" Text="Нет воспроизведения" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="MArtist" FontSize="14" Foreground="#C9CBD8" TextTrimming="CharacterEllipsis"/>
+                    <Grid x:Name="ProgTrack" Height="4" Margin="0,10,0,0">
+                      <Border Background="{DynamicResource TrackBg}" CornerRadius="2"/>
+                      <Border x:Name="ProgFill" Width="0" HorizontalAlignment="Left" Background="#8FA8FF" CornerRadius="2"/>
+                    </Grid>
+                    <Grid Margin="0,4,0,0">
+                      <TextBlock x:Name="TElapsed" FontSize="11" Foreground="#9AA0B4"/>
+                      <TextBlock x:Name="TLeft" FontSize="11" Foreground="#9AA0B4" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+                      <Button Style="{StaticResource Flat}" Content="&#xE892;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="42" Height="42" Click="Prev_Click"/>
+                      <Button x:Name="PlayBtn" Style="{StaticResource PlayBtn}" Content="&#xE768;" Margin="10,0" Click="Play_Click"/>
+                      <Button Style="{StaticResource Flat}" Content="&#xE893;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="42" Height="42" Click="Next_Click"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <Border x:Name="VolCard" Grid.Row="2" Margin="0,8,0,0" CornerRadius="{DynamicResource BlockR}" Padding="14,8" Background="{DynamicResource PanelBg}">
+                <StackPanel>
+                <Grid MinHeight="30">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="&#xE767;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Foreground="#C9CBD8"/>
+                  <Slider x:Name="Vol" Grid.Column="1" Minimum="0" Maximum="100" Margin="12,0" VerticalAlignment="Center" ValueChanged="Vol_Changed"/>
+                  <TextBlock x:Name="VolText" Grid.Column="2" MinWidth="28" TextAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" Foreground="#C9CBD8"/>
+                  <!-- устройство вывода — аккуратная «таблетка» фиксированной высоты, длинное имя обрезается -->
+                  <Button x:Name="DevBtn" Grid.Column="3" Style="{StaticResource Flat}" Background="{DynamicResource SoftBg}" Height="28" VerticalAlignment="Center"
+                          Click="Dev_Click" ToolTip="Открыть настройки звука" MaxWidth="180">
+                    <StackPanel Orientation="Horizontal" Margin="10,0,12,0">
+                      <TextBlock Text="&#xE7F5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Opacity="0.7" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                      <TextBlock x:Name="DevText" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" MaxWidth="136"/>
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="MixBtn" Grid.Column="4" Style="{StaticResource Flat}" Width="28" Height="28" Margin="6,0,0,0" VerticalAlignment="Center"
+                          Content="&#xE8EC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Click="Mix_Click" ToolTip="Громкость отдельных приложений"/>
+                </Grid>
+                <StackPanel x:Name="MixPanel" Visibility="Collapsed" Margin="0,6,0,2"/>
+                </StackPanel>
+              </Border>
+              <Border x:Name="QuickBox" Grid.Row="3" Margin="0,8,0,0" CornerRadius="{DynamicResource BlockR}" Padding="8,6" Background="{DynamicResource PanelBg}" MinHeight="58">
+                <WrapPanel x:Name="Quick" VerticalAlignment="Center"/>
+              </Border>
+            </Grid>
+            <UniformGrid x:Name="ToolsGrid" Grid.Column="1" Columns="2" Margin="-4"/>
+          </Grid>
+
+          <!-- БУФЕР -->
+          <DockPanel x:Name="PageClip" Visibility="Collapsed">
+            <!-- тонкая строка поиска: значок лупы, подсказка, рядом корзина того же роста -->
+            <Grid DockPanel.Dock="Top" Height="36">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border CornerRadius="18" Background="{DynamicResource CardBg}">
+                <Grid>
+                  <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Opacity="0.5"
+                             VerticalAlignment="Center" Margin="14,0,0,0" IsHitTestVisible="False"/>
+                  <TextBlock x:Name="SearchHint" Text="Поиск по истории" FontSize="13" Opacity="0.4"
+                             VerticalAlignment="Center" Margin="38,0,0,0" IsHitTestVisible="False"/>
+                  <TextBox x:Name="Search" TextChanged="Search_Changed" Margin="34,0,12,0" Padding="0" FontSize="13"
+                           VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0"
+                           Foreground="White" CaretBrush="White"/>
+                </Grid>
+              </Border>
+              <Button Grid.Column="1" Style="{StaticResource Card}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                      Width="36" Height="36" Margin="8,0,0,0" Padding="0" Click="ClearAll_Click" ToolTip="Очистить всю историю"/>
+            </Grid>
+            <TextBlock x:Name="Empty" DockPanel.Dock="Bottom" FontSize="12" Foreground="#7C8196" Margin="6,6,0,0" Text="Клик по записи копирует её в буфер обмена."/>
+            <ListBox x:Name="List" Margin="0,8,0,0" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseLeftButtonUp="List_Click">
+              <ListBox.ItemTemplate><DataTemplate>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RowBg}" Margin="0,0,12,0" ClipToBounds="True">
+                    <Grid>
+                      <TextBlock Text="{Binding Glyph}" FontFamily="Georgia, Segoe UI Emoji" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <Image Source="{Binding Thumb}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Preview}" Foreground="White" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="#7C8196"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Flat}" Content="&#xE74E;" Tag="save" Click="ItemBtn_Click" Width="30" Height="30" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Сохранить в файл" Visibility="{Binding ImageOnly}"/>
+                    <Button Style="{StaticResource Flat}" Content="&#xE718;" Tag="pin" Click="ItemBtn_Click" Width="30" Height="30" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Закрепить"/>
+                    <Button Style="{StaticResource Flat}" Content="&#xE711;" Tag="del" Click="ItemBtn_Click" Width="30" Height="30" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Удалить"/>
+                  </StackPanel>
+                </Grid>
+              </DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+
+          <!-- ТЕКСТ -->
+          <Grid x:Name="PageText" Visibility="Collapsed">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
+            <DockPanel Margin="0,0,8,0">
+              <Grid DockPanel.Dock="Bottom" Margin="4,6,0,0">
+                <TextBlock x:Name="TextCount" FontSize="12" Foreground="#7C8196"/>
+                <Button HorizontalAlignment="Right" Style="{StaticResource Flat}" Content="Вставить из буфера" FontSize="12" Padding="10,3" Click="PasteIntoEditor_Click"/>
+              </Grid>
+              <Border CornerRadius="16" Background="{DynamicResource PanelBg}" Padding="4">
+                <Grid>
+                  <TextBox x:Name="Editor" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White" Padding="12" TextChanged="Editor_Changed"/>
+                  <Border x:Name="TextStatusBox" Visibility="Collapsed" Background="#2A4D3C" CornerRadius="14" Padding="14,7" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10">
+                    <TextBlock x:Name="TextStatus" Foreground="#9DF0C0" FontSize="13"/>
+                  </Border>
+                </Grid>
+              </Border>
+            </DockPanel>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto"><UniformGrid x:Name="TextToolsGrid" Columns="2"/></ScrollViewer>
+          </Grid>
+
+          <!-- ЗАМЕТКИ -->
+          <Grid x:Name="PageNotes" Visibility="Collapsed">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="270"/></Grid.ColumnDefinitions>
+            <DockPanel Margin="0,0,8,0">
+              <StackPanel x:Name="NoteTabs" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6"/>
+              <Border CornerRadius="16" Background="{DynamicResource PanelBg}" Padding="4">
+                <Grid>
+                  <TextBlock x:Name="NoteHint" Text="Пишите заметку здесь — она сохраняется сама" FontSize="14" Opacity="0.35"
+                             Margin="16,12,12,0" TextWrapping="Wrap" IsHitTestVisible="False"/>
+                  <TextBox x:Name="NoteBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White" Padding="12" FontSize="14" TextChanged="NoteBox_Changed"/>
+                </Grid>
+              </Border>
+            </DockPanel>
+            <Border Grid.Column="1" CornerRadius="16" Background="{DynamicResource PanelBg}" Padding="12">
+              <DockPanel>
+                <Grid DockPanel.Dock="Top" Height="108">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid Width="100" Height="100" VerticalAlignment="Center">
+                    <Ellipse Width="94" Height="94" Stroke="{DynamicResource CircleBg}" StrokeThickness="6"/>
+                    <Ellipse x:Name="Ring" Width="94" Height="94" Stroke="#FFB84D" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
+                      <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
+                    </Ellipse>
+                    <TextBlock x:Name="TimerText" Text="5:00" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Grid>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <Button x:Name="TimerBtn" Style="{StaticResource Card}" Content="Старт" Click="TimerStart_Click" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource Card}" Content="Своё время" Click="TimerCustom_Click" Margin="0"/>
+                  </StackPanel>
+                </Grid>
+                <StackPanel x:Name="Presets" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,6,0,6"/>
+                <Border DockPanel.Dock="Bottom" CornerRadius="12" Background="{DynamicResource CardBg}" Height="38">
+                  <Grid>
+                    <TextBlock x:Name="RemHint" Text="Напр.: позвонить маме в 18:30 ↵" FontSize="13" Opacity="0.4"
+                               VerticalAlignment="Center" Margin="12,0,10,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+                    <TextBox x:Name="RemInput" Margin="9,0,8,0" Padding="0" FontSize="13" VerticalContentAlignment="Center"
+                             Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White"
+                             KeyDown="RemInput_KeyDown" TextChanged="RemInput_Changed"
+                             ToolTip="Напишите, о чём и когда напомнить, и нажмите Enter. Например: позвонить маме завтра в 9"/>
+                  </Grid>
+                </Border>
+                <TextBlock Text="Напоминания" DockPanel.Dock="Top" FontSize="12" Foreground="#9AA0B4" Margin="2,2,0,4" TextWrapping="Wrap"/>
+                <ListBox x:Name="RemList" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                  <ListBox.ItemTemplate><DataTemplate>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <StackPanel><TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding DueText}" FontSize="11" Foreground="#9AA0B4"/></StackPanel>
+                      <Button Grid.Column="1" Style="{StaticResource Flat}" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="28" Height="28" Click="RemDel_Click"/>
+                    </Grid>
+                  </DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+          </Grid>
+
+          <!-- ПОГОДА -->
+          <Grid x:Name="PageWeather" Visibility="Collapsed">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="228"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border CornerRadius="18" Margin="0,0,8,0" Padding="16">
+              <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#3A78C9" Offset="0"/><GradientStop Color="#2A4F86" Offset="1"/></LinearGradientBrush></Border.Background>
+              <DockPanel>
+                <UniformGrid DockPanel.Dock="Bottom" Columns="3" Margin="0,8,0,0">
+                  <Border CornerRadius="10" Background="#33000000" Margin="2" Padding="6,5"><TextBlock x:Name="WStat1" FontSize="12" TextWrapping="Wrap"/></Border>
+                  <Border CornerRadius="10" Background="#33000000" Margin="2" Padding="6,5"><TextBlock x:Name="WStat2" FontSize="12" TextWrapping="Wrap"/></Border>
+                  <Border CornerRadius="10" Background="#33000000" Margin="2" Padding="6,5"><TextBlock x:Name="WStat3" FontSize="12" TextWrapping="Wrap"/></Border>
+                </UniformGrid>
+                <StackPanel>
+                  <TextBlock x:Name="WCity" FontSize="14" FontWeight="SemiBold"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock x:Name="WIcon" FontSize="44" FontFamily="Segoe UI Emoji, Segoe UI" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="WTemp" FontSize="52" FontWeight="Light" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <TextBlock x:Name="WDesc" FontSize="16" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="WExtra" FontSize="12" Foreground="#CFE0FF" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <Grid Grid.Column="1">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <Border CornerRadius="16" Background="{DynamicResource PanelBg}" Padding="8,8"><UniformGrid x:Name="Hourly" Rows="1"/></Border>
+              <Border Grid.Row="1" Margin="0,8,0,0" CornerRadius="16" Background="{DynamicResource PanelBg}" Padding="12,6"><StackPanel x:Name="Daily" VerticalAlignment="Center"/></Border>
+            </Grid>
+          </Grid>
+
+          <!-- УПРАВЛЕНИЕ -->
+          <Grid x:Name="PageControl" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2.3*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+            <!-- тонкая полоска нагрузки: ЦП / ГП / ОЗУ / сеть -->
+            <Border x:Name="StatsBar" CornerRadius="{DynamicResource BlockR}" Background="{DynamicResource PanelBg}"
+                    Padding="12,5" Margin="2,0,2,6">
+              <StackPanel>
+              <TextBlock x:Name="SpecLine" FontSize="10" Opacity="0.45" Margin="0,0,0,5"
+                         TextTrimming="CharacterEllipsis" Text=""/>
+              <UniformGrid Columns="4">
+                <StackPanel Margin="0,0,14,0">
+                  <DockPanel>
+                    <TextBlock Text="ЦП" FontSize="10" Opacity="0.5"/>
+                    <TextBlock x:Name="StCpu" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="10" FontWeight="SemiBold" Text="—"/>
+                  </DockPanel>
+                  <Grid Height="3" Margin="0,3,0,0">
+                    <Border CornerRadius="2" Background="{DynamicResource TrackBg}"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition x:Name="StCpuA" Width="0*"/><ColumnDefinition x:Name="StCpuB" Width="100*"/></Grid.ColumnDefinitions>
+                      <Border x:Name="StCpuBar" CornerRadius="2"/>
+                    </Grid>
+                  </Grid>
+                </StackPanel>
+                <StackPanel Margin="0,0,14,0">
+                  <DockPanel>
+                    <TextBlock Text="ГП" FontSize="10" Opacity="0.5"/>
+                    <TextBlock x:Name="StGpu" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="10" FontWeight="SemiBold" Text="—"/>
+                  </DockPanel>
+                  <Grid Height="3" Margin="0,3,0,0">
+                    <Border CornerRadius="2" Background="{DynamicResource TrackBg}"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition x:Name="StGpuA" Width="0*"/><ColumnDefinition x:Name="StGpuB" Width="100*"/></Grid.ColumnDefinitions>
+                      <Border x:Name="StGpuBar" CornerRadius="2"/>
+                    </Grid>
+                  </Grid>
+                </StackPanel>
+                <StackPanel Margin="0,0,14,0">
+                  <DockPanel>
+                    <TextBlock Text="ОЗУ" FontSize="10" Opacity="0.5"/>
+                    <TextBlock x:Name="StRam" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="10" FontWeight="SemiBold" Text="—"/>
+                  </DockPanel>
+                  <Grid Height="3" Margin="0,3,0,0">
+                    <Border CornerRadius="2" Background="{DynamicResource TrackBg}"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition x:Name="StRamA" Width="0*"/><ColumnDefinition x:Name="StRamB" Width="100*"/></Grid.ColumnDefinitions>
+                      <Border x:Name="StRamBar" CornerRadius="2"/>
+                    </Grid>
+                  </Grid>
+                </StackPanel>
+                <StackPanel>
+                  <DockPanel>
+                    <TextBlock Text="Сеть" FontSize="10" Opacity="0.5"/>
+                    <TextBlock x:Name="StNetDown" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="10" FontWeight="SemiBold" Text="—"/>
+                  </DockPanel>
+                  <TextBlock x:Name="StNetUp" FontSize="9" Opacity="0.45" Margin="0,2,0,0" Text=""/>
+                </StackPanel>
+              </UniformGrid>
+              </StackPanel>
+            </Border>
+
+            <UniformGrid x:Name="ControlTiles" Grid.Row="1" Columns="4"/>
+            <UniformGrid x:Name="PowerRow" Grid.Row="2" Columns="4"/>
+          </Grid>
+
+
+        </Grid>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>
