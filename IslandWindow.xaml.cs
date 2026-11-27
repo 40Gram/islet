@@ -407,19 +407,27 @@ public partial class IslandWindow : Window
     // ---------- Перетаскивание вдоль верхнего края (и на другой монитор) ----------
     // Зажать левой кнопкой пустое место панели и вести: кнопки, ползунки и список работают как раньше,
     // потому что сами забирают нажатие. Двойной клик по пустому месту — обратно в центр.
+    // Пока тянем, окно свободно едет за курсором по всем мониторам (может стоять на стыке двух экранов),
+    // а после отпускания плавно доезжает целиком на тот экран, где оказалась его середина.
     bool dragArmed, dragging;
-    double dragStartX, dragStartPos;
+    double dragStartX, grabDx;      // grabDx — где внутри окна схватили (доля ширины), чтобы окно не «прыгало» под курсором
+    double dragX;                   // текущее положение левого края окна во время переноса, физические пиксели
+    EventHandler? settleAnim;
 
     void Island_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left || e.Handled) return;
         if (e.ClickCount == 2)
         {
-            cfg.IslandPos = 0.5; cfg.Save(); Reposition();
+            cfg.IslandPos = 0.5; cfg.Save(); SettleTo(TargetLeft(), true);
             e.Handled = true; return;
         }
+        StopSettle();
         dragArmed = true; dragging = false;
-        dragStartX = Forms.Cursor.Position.X; dragStartPos = cfg.IslandPos;
+        dragStartX = Forms.Cursor.Position.X;
+        GetWindowRect(hwnd, out var r);
+        dragX = r.L;
+        grabDx = r.R > r.L ? (dragStartX - r.L) / (r.R - r.L) : 0.5;
         Island.CaptureMouse();
     }
 
@@ -427,32 +435,38 @@ public partial class IslandWindow : Window
     {
         if (!dragArmed) return;
         if (e.LeftButton != MouseButtonState.Pressed) { EndDrag(); return; }
-        double dx = Forms.Cursor.Position.X - dragStartX;
-        if (!dragging && Math.Abs(dx) < 5) return;          // мелкое дрожание — это ещё клик
+        if (!dragging && Math.Abs(Forms.Cursor.Position.X - dragStartX) < 5) return;   // мелкое дрожание — это ещё клик
         dragging = true;
-        // Курсор ушёл на другой монитор — панель переезжает туда же и продолжает ехать за курсором.
-        var cur = Forms.Cursor.Position;
-        var all = Forms.Screen.AllScreens;
-        int under = Array.FindIndex(all, sc0 => sc0.Bounds.Contains(cur));
-        if (under >= 0 && under != Math.Clamp(cfg.MonitorIndex, 0, all.Length - 1))
-        {
-            cfg.MonitorIndex = under;
-            monBounds = all[under].Bounds;
-            dragStartX = cur.X;
-            dragStartPos = Math.Clamp((cur.X - monBounds.Left) / (double)monBounds.Width, 0, 1);
-            dx = 0;
-            Reposition();
-        }
-        var b = monBounds.Width > 0 ? monBounds : Forms.Screen.PrimaryScreen!.Bounds;
-        double sc = VisualTreeHelper.GetDpi(this).DpiScaleX, winW = Width * sc;
-        // крайние положения — где окно упирается в края экрана
-        double min = (winW / 2) / b.Width, max = 1 - min;
-        double pos = min >= max ? 0.5 : Math.Clamp(dragStartPos + dx / b.Width, min, max);
-        // рядом с серединой экрана панель «прилипает» к центру — так её легко вернуть ровно
-        if (Math.Abs(pos - 0.5) * b.Width < 40 * sc) pos = 0.5;
-        cfg.IslandPos = pos;
         lastInside = DateTime.Now;
-        Reposition();
+        DragPlace();
+    }
+
+    /// Ставит окно под курсор. Ограничение только одно — не уехать за край всего рабочего стола.
+    void DragPlace()
+    {
+        var cur = Forms.Cursor.Position;
+        GetWindowRect(hwnd, out var r);
+        double winW = Math.Max(1, r.R - r.L);
+        double x = cur.X - grabDx * winW;
+        var all = Forms.Screen.AllScreens;
+        // экран, на котором сейчас середина панели: на нём панель и прижимается к верху
+        int ci = (int)Math.Round(x + winW / 2);
+        int idx = Array.FindIndex(all, m => ci >= m.Bounds.Left && ci < m.Bounds.Right);
+        if (idx < 0) idx = Array.IndexOf(all, Forms.Screen.FromPoint(cur));
+        if (idx < 0) idx = 0;
+        var b = all[idx].Bounds;
+        // крайние положения: левый край самого левого экрана и правый край самого правого,
+        // но окно не должно повиснуть в «дыре», где у соседнего экрана нет такой высоты — поэтому
+        // ограничиваем по объединению экранов по горизонтали
+        int vl = all.Min(m => m.Bounds.Left), vr = all.Max(m => m.Bounds.Right);
+        x = Math.Clamp(x, vl, Math.Max(vl, vr - winW));
+        // рядом с серединой экрана панель «прилипает» к центру — так её легко вернуть ровно
+        double centre = b.Left + b.Width / 2.0;
+        if (Math.Abs(x + winW / 2 - centre) < 40 * VisualTreeHelper.GetDpi(this).DpiScaleX) x = centre - winW / 2;
+        dragX = x;
+        if (cfg.MonitorIndex != idx) { cfg.MonitorIndex = idx; monBounds = b; }
+        cfg.IslandPos = Math.Clamp((x + winW / 2 - b.Left) / b.Width, 0, 1);
+        SetWindowPos(hwnd, HWND_TOPMOST, (int)Math.Round(x), b.Top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     void Island_MouseUp(object sender, MouseButtonEventArgs e)
@@ -477,11 +491,59 @@ public partial class IslandWindow : Window
         if (moved) { hoverBlocked = true; hoverSince = null; }
         dragArmed = dragging = false;
         if (Island.IsMouseCaptured) Island.ReleaseMouseCapture();
-        if (moved) cfg.Save();
+        if (moved)
+        {
+            // если панель стоит на стыке экранов — мягко доводим её целиком на свой экран
+            var b = CurrentScreen();
+            GetWindowRect(hwnd, out var r);
+            double winW = Math.Max(1, r.R - r.L);
+            double min = (winW / 2) / b.Width, max = 1 - min;
+            cfg.IslandPos = min >= max ? 0.5 : Math.Clamp(cfg.IslandPos, min, max);
+            cfg.Save();
+            SettleTo(TargetLeft(), false);
+        }
+    }
+
+    System.Drawing.Rectangle CurrentScreen()
+    {
+        var all = Forms.Screen.AllScreens;
+        return all[Math.Clamp(cfg.MonitorIndex, 0, all.Length - 1)].Bounds;
+    }
+
+    int TargetLeft()
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        return (int)Math.Round(IslandLeft(CurrentScreen(), Width * dpi));
+    }
+
+    void StopSettle()
+    {
+        if (settleAnim != null) { CompositionTarget.Rendering -= settleAnim; settleAnim = null; }
+    }
+
+    /// Плавно доводит окно по горизонтали до нужного места (около 0,18 с, с замедлением в конце).
+    void SettleTo(int target, bool fromCurrent)
+    {
+        StopSettle();
+        GetWindowRect(hwnd, out var r);
+        double from = r.L, top = CurrentScreen().Top;
+        if (Math.Abs(from - target) < 1 || cfg.ReduceMotion) { Reposition(); return; }
+        var t0 = DateTime.Now;
+        settleAnim = (_, _) =>
+        {
+            double k = Math.Min(1, (DateTime.Now - t0).TotalMilliseconds / 180);
+            double e = 1 - Math.Pow(1 - k, 3);
+            int x = (int)Math.Round(from + (target - from) * e);
+            SetWindowPos(hwnd, HWND_TOPMOST, x, (int)top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            if (k >= 1) { StopSettle(); Reposition(); }
+        };
+        CompositionTarget.Rendering += settleAnim;
     }
 
     void Reposition()
     {
+        if (dragging) { DragPlace(); return; }       // во время переноса окно ведёт курсор
+        if (settleAnim != null) return;              // и не мешаем плавной доводке
         var all = Forms.Screen.AllScreens;
         var s = all[Math.Clamp(cfg.MonitorIndex, 0, all.Length - 1)];
         for (int pass = 0; pass < 2; pass++)

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.2
+- Smooth dragging between monitors: the panel follows the cursor across the screen border, and after you let go it glides fully onto the screen where most of it is. No more jumps.
+
 ## 1.0.1
 - The panel collapses reliably again: a stuck mouse capture, overlapping dialogs or a dropped mouse hook could keep it open.
 - Esc collapses the open panel at once; new setting “Collapse after, ms” (0 = instantly).
