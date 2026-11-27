@@ -92,6 +92,15 @@ public partial class App : Application
             if (steam != null && string.IsNullOrWhiteSpace(steam.CloseCommand)) steam.CloseCommand = @"""C:\Program Files (x86)\Steam\steam.exe"" -shutdown";
             cfg.Save();
         }
+        // Пчелиные профиль, персонаж и медовая тема убраны — старые настройки переводим на ближайшие.
+        if (cfg.UiProfile == "Bee" || cfg.CustomBase == "Bee" || cfg.Character == "Bee" || cfg.Theme == "Honey")
+        {
+            if (cfg.UiProfile == "Bee") cfg.UiProfile = "Modern";
+            if (cfg.CustomBase == "Bee") cfg.CustomBase = "Modern";
+            if (cfg.Character == "Bee") cfg.Character = "Block";
+            if (cfg.Theme == "Honey") cfg.Theme = "Night";
+            cfg.Save();
+        }
         if (!cfg.V18Seeded)
         {
             cfg.V18Seeded = true;

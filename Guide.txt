@@ -3,7 +3,7 @@
 BASICS
 • The island sits at the top edge of the screen. Hover over it and it opens. A click outside the open island closes it at once.
 • Tray icon (by the clock): settings, quick commands, area screenshot, crosshair, exit. Double-click the icon to open settings.
-• Look: Settings → General → “Look profile”: “Minimal” (default; just the essentials: black background, blue accent; Home with music and volume, Clipboard, Notes with reminders and timer, Controls with the load strip), “Modern” (big roundings, wide “ears”, coloured glow at the bottom), “Classic”, “Bee” (honeycomb, honey colours — turning it on asks one question), “Amber” (black blocks on amber) or “Custom” (build it yourself in Settings → Builder). “Theme” sets the colour. Characters: Artist, My photo, Eyes, Bee, Cat.
+• Look: Settings → General → “Look profile”: “Minimal” (default; just the essentials: black background, blue accent; Home with music and volume, Clipboard, Notes with reminders and timer, Controls with the load strip), “Modern” (big roundings, wide “ears”, coloured glow at the bottom), “Classic”, “Amber” (black blocks on amber) or “Custom” (build it yourself in Settings → Builder). “Theme” sets the colour. Characters: Artist, My photo, Eyes, Cat.
 • Greeting: at startup “Hi” appears next to the character for a few seconds. Text, duration and the greeting itself: Settings → General.
 • Settings: tray icon, the ⚙ button in the island header, or the command «настройки». “Save” applies everything at once.
 • Start with Windows: Settings → General → “Start with Windows”.
@@ -27,7 +27,7 @@ CUSTOM PROFILE (Settings → Builder)
 Build the panel like a puzzle: collapsed panel (character, time, date, weather, music bars, cover), tabs, Home blocks (time and date, music, volume, shortcuts, tools), Controls tiles and the bottom row. Drag a piece to reorder; drag it into “Spare” or click it to hide. Choose whose colours and shape to use, and in “Appearance” set accent and background colour, block rounding, background opacity, time size, font and the bottom glow. After “Save” the “Custom” profile turns on. “Reset the builder” restores the defaults.
 
 MOVE THE PANEL
-Hold the left button on an empty spot of the panel and drag left or right — it slides along the top edge and remembers the spot. Near the middle it snaps to the centre. Double-click an empty spot (or Settings → General → “Move the panel back to the centre”) to centre it.
+Hold the left button on an empty spot of the panel and drag left or right — it slides along the top edge and remembers the spot. Drag onto another monitor and it moves there. Near the middle it snaps to the centre. Double-click an empty spot (or Settings → General → “Move the panel back to the centre”) to centre it.
 
 CLICK A POINT BY KEY (Settings → Auto)
 “+ Add a point” → “Pick a point…” (the screen dims, click the spot) → set a key → “Save”. Pressing the key left-clicks that spot and (optionally) returns the cursor. “Test” clicks after 3 seconds. If a game runs as administrator, run Islet as administrator too.

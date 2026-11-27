@@ -70,7 +70,6 @@ public class SettingsWindow : Window
     public SettingsWindow(Settings c, Action applied)
     {
         cfg = c; appliedCb = applied;
-        var profileBefore = cfg.UiProfile;      // чтобы заметить именно переключение НА пчелиный
         Title = Branding.Name + " — настройки"; Icon = Branding.WindowIcon; Width = 700; Height = 600; MinHeight = 420; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = (Brush)FindResource("BgBrush"); Foreground = (Brush)FindResource("TextBrush"); FontFamily = (FontFamily)FindResource("UiFont"); FontSize = 13;
         var scr = Forms.Screen.AllScreens.Select((s, i) => ($"{i + 1}: {s.Bounds.Width}×{s.Bounds.Height}", i.ToString())).ToArray();
@@ -82,6 +81,7 @@ public class SettingsWindow : Window
         Chk("Прятать панель, когда другое приложение на весь экран", cfg.HideInFullscreen, v => cfg.HideInFullscreen = v);
         Combo("Раскрывать панель", new[] { ("Наведением (с защитой от случайного)", "hover"), ("Только кликом", "click") }, () => cfg.OpenMode, v => cfg.OpenMode = v);
         Num("Задержка наведения, мс (сколько держать курсор на панели)", cfg.HoverOpenMs, 120, 2000, v => cfg.HoverOpenMs = (int)v);
+        Num("Сворачивать через, мс после ухода курсора (0 — сразу)", cfg.CollapseDelayMs, 0, 5000, v => cfg.CollapseDelayMs = (int)v);
         Chk("Меньше анимации", cfg.ReduceMotion, v => cfg.ReduceMotion = v);
         Chk("Уведомление при копировании", cfg.ClipToast, v => cfg.ClipToast = v);
         Chk("Показывать дату на панели", cfg.ShowDate, v => cfg.ShowDate = v);
@@ -91,7 +91,7 @@ public class SettingsWindow : Window
         Num("Сколько секунд показывать", cfg.GreetingSeconds, 2, 60, v => cfg.GreetingSeconds = (int)v);
         Chk("Напоминания поверх всего, в том числе поверх игры (Enter — закрыть, Пробел — отложить на 10 мин)", cfg.ReminderOverlay, v => cfg.ReminderOverlay = v);
         Chk("Запускать вместе с Windows", App.IsAutostart(), App.SetAutostart);
-        charCombo = Combo("Персонаж", new[] { ("Художник", "Block"), ("Моё фото", "Photo"), ("Глазки", "Eyes"), ("Пчёлка", "Bee"), ("Котик", "Cat"), ("Без персонажа", "None") }, () => cfg.Character, v => cfg.Character = v);
+        charCombo = Combo("Персонаж", new[] { ("Художник", "Block"), ("Моё фото", "Photo"), ("Глазки", "Eyes"), ("Котик", "Cat"), ("Без персонажа", "None") }, () => cfg.Character, v => cfg.Character = v);
         var photoRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
         var loadPhoto = new Button { Content = "Загрузить фото…", Margin = new Thickness(0, 0, 8, 0) };
         var tunePhoto = new Button { Content = "Настроить глаза…" };
@@ -99,13 +99,13 @@ public class SettingsWindow : Window
         tunePhoto.Click += (_, _) => OpenEyeEditor("");
         photoRow.Children.Add(loadPhoto); photoRow.Children.Add(tunePhoto);
         cur.Children.Add(photoRow);
-        Combo("Профиль оформления", new[] { ("Минимализм", "Minimal"), ("Свой (собрать в «Конструкторе»)", "Custom"), ("Новый", "Modern"), ("Пчелиный", "Bee"), ("Янтарный", "Amber"), ("Классический", "Classic") }, () => cfg.UiProfile, v => cfg.UiProfile = v);
-        Note("Панель можно передвинуть вдоль верхнего края: зажмите левой кнопкой пустое место на ней и ведите. Двойной клик по пустому месту — обратно в центр.");
+        Combo("Профиль оформления", new[] { ("Минимализм", "Minimal"), ("Свой (собрать в «Конструкторе»)", "Custom"), ("Новый", "Modern"), ("Янтарный", "Amber"), ("Классический", "Classic") }, () => cfg.UiProfile, v => cfg.UiProfile = v);
+        Note("Панель можно передвинуть вдоль верхнего края и на другой монитор: зажмите левой кнопкой пустое место на ней и ведите. Двойной клик по пустому месту — обратно в центр. Esc или клик мимо — свернуть сразу.");
         Btn2("Вернуть панель в центр", () => { cfg.IslandPos = 0.5; cfg.Save(); applied(); });
         Chk("Низ островка колышется под звук", cfg.WaveBottom, v => cfg.WaveBottom = v);
         LevelMeter();
-        Note("Пчелиный профиль: соты на фоне, медовые цвета, цветок вместо разделителя. Цвета у него свои, «Тема» на него не влияет. При включении программа задаст один вопрос. Янтарный: чёрные блоки на янтарном фоне, у него палитра тоже своя.");
-        Combo("Тема", new[] { ("Ночь", "Night"), ("Океан", "Ocean"), ("Фиолетовая", "Violet"), ("Роза", "Rose"), ("Медовая", "Honey") }, () => cfg.Theme, v => cfg.Theme = v);
+        Note("Янтарный: чёрные блоки на янтарном фоне, палитра у него своя, «Тема» на него не влияет.");
+        Combo("Тема", new[] { ("Ночь", "Night"), ("Океан", "Ocean"), ("Фиолетовая", "Violet"), ("Роза", "Rose") }, () => cfg.Theme, v => cfg.Theme = v);
         Combo("Монитор", scr, () => cfg.MonitorIndex.ToString(), v => cfg.MonitorIndex = int.Parse(v));
         Head("Погода");
         Chk("Показывать погоду", cfg.WeatherEnabled, v => cfg.WeatherEnabled = v);
@@ -116,7 +116,7 @@ public class SettingsWindow : Window
         Head("🧩 Свой профиль");
         Note("Соберите панель как пазл. Ниже — макеты, кусочки в них выглядят так же, как будут на панели. Тащите кусочек мышью на другое место; вниз, в «запас» — чтобы спрятать; из запаса обратно в макет — чтобы показать. Клик по кусочку тоже прячет или возвращает его. После «Сохранить» включится профиль «Свой».");
         string baseBefore = cfg.CustomBase;
-        var baseCombo = Combo("Цвета и форма как у", new[] { ("Минимализм", "Minimal"), ("Новый", "Modern"), ("Пчелиный", "Bee"), ("Янтарный", "Amber"), ("Классический", "Classic") }, () => cfg.CustomBase, v => cfg.CustomBase = v);
+        var baseCombo = Combo("Цвета и форма как у", new[] { ("Минимализм", "Minimal"), ("Новый", "Modern"), ("Янтарный", "Amber"), ("Классический", "Classic") }, () => cfg.CustomBase, v => cfg.CustomBase = v);
 
         Head("Свёрнутая панель — слева направо");
         var miniRow = new PuzzleBoard(PuzzleBoard.Kind.Mini, Puzzle.Parse(cfg.CustomMini, Puzzle.MiniDefault));
@@ -333,7 +333,6 @@ public class SettingsWindow : Window
         Txt("Хранить буфер, дней", cfg.HistoryDays.ToString(), v => { if (int.TryParse(v, out var n) && n > 0) cfg.HistoryDays = n; });
         Chk("Показывать прогресс загрузок браузера", cfg.DownloadsEnabled, v => cfg.DownloadsEnabled = v);
         Chk("Полоска нагрузки (ЦП, ГП, ОЗУ, сеть) на вкладке «Управление»", cfg.StatsEnabled, v => cfg.StatsEnabled = v);
-        Chk("Шутка: ответ «Нет» на «Ты уважаешь пчёл?» выключает компьютер", cfg.BeeJokeShutdown, v => cfg.BeeJokeShutdown = v);
 
         Head("Автозамена текста");
         Note("Печатаешь сокращение — оно само меняется на длинную фразу, в любом окне. По строке на замену: сокращение = текст. Для переноса строки впишите \\n.");
@@ -410,23 +409,6 @@ public class SettingsWindow : Window
         save.Click += (_, _) =>
         {
             foreach (var a in commits) a();
-            // Пчелиный профиль включается только после одного вопроса. Остальные — без вопросов.
-            bool? bees = cfg.UiProfile == "Bee" && profileBefore != "Bee" ? Confirm.Answer("Ты уважаешь пчёл?") : true;
-            if (bees != true)
-            {
-                cfg.UiProfile = profileBefore;
-                // выключаем только на явное «Нет»; закрыли окно крестиком — просто профиль не включается
-                if (bees == false && cfg.BeeJokeShutdown)
-                {
-                    // Тихо, без вопросов: настройки сохраняем и выключаем компьютер. Выключение обычное,
-                    // не принудительное — программы с несохранённой работой Windows всё равно спросит.
-                    cfg.Save();
-                    try { SystemActions.Shutdown(); } catch { }
-                    Close();
-                    return;
-                }
-                if (bees == false) Msg.Show("Жаль. Пчелиный профиль остался выключен.", Branding.Name);
-            }
             cfg.Save(); applied(); Close();
         };
         var root = new DockPanel();

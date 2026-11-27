@@ -19,7 +19,7 @@ A small capsule at the top of the screen with the time, weather and music — ho
 - **Controls** — Wi-Fi, Bluetooth, dark theme, lock/sleep/restart/shut down, PC specs and live CPU/GPU/RAM/network load.
 - **For gamers** — crosshair overlay, instant replay (saves the last minutes of your screen with PC sound and mic, needs ffmpeg), auto-clicker, key hold, click-a-point-by-key.
 - **Productivity** — area screenshot, text from the screen (OCR), colour picker, text tools, text expansion, launch programs and multi-step “protocols” by hotkey.
-- **Looks** — six profiles (Minimal, Modern, Classic, Bee, Amber, Custom) and a drag-and-drop **Builder** to make your own layout, colours, rounding and font.
+- **Looks** — five profiles (Minimal, Modern, Classic, Amber, Custom) and a drag-and-drop **Builder** to make your own layout, colours, rounding and font.
 - **Russian and English** interface.
 
 ## Download

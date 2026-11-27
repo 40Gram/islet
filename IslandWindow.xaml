@@ -91,7 +91,6 @@
   <Grid x:Name="Island" VerticalAlignment="Top" HorizontalAlignment="Center" Width="320" Height="34"
         TextElement.FontFamily="Segoe UI Variable Text, Segoe UI" TextElement.Foreground="White">
     <Path x:Name="ShapePath" Fill="#08080B"/>
-    <Path x:Name="CombPath" IsHitTestVisible="False" Visibility="Collapsed"/>
     <Path x:Name="GlowPath" IsHitTestVisible="False" Visibility="Collapsed"/>
     <Grid x:Name="Clipper" Margin="14,0,14,0">
 
@@ -117,7 +116,6 @@
         </Border>
         <TextBlock x:Name="MiniClock" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
         <TextBlock x:Name="MiniDate" FontSize="13" Foreground="#C9CBD8" VerticalAlignment="Center" Margin="10,0,0,0"/>
-        <TextBlock x:Name="MiniFlower" Text="🌼" FontSize="13" FontFamily="Segoe UI Emoji, Segoe UI" VerticalAlignment="Center" Margin="12,0" Visibility="Collapsed"/>
         <Rectangle x:Name="MiniSep" Width="1" Height="14" Fill="{DynamicResource LineBg}" Margin="12,0" VerticalAlignment="Center"/>
         <TextBlock x:Name="MiniWx" FontSize="15" VerticalAlignment="Center" FontFamily="Segoe UI Emoji, Segoe UI" Text="…"/>
         <StackPanel x:Name="Eq" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Hidden">

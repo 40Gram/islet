@@ -17,8 +17,6 @@ public class Settings
     public string UiProfile { get; set; } = "Minimal";
     // Профиль «Свой»: цвета и форма берутся из CustomBase, а состав и порядок — из «пазлов».
     public string CustomBase { get; set; } = "Minimal";
-    /// Шутка: «Нет» на вопрос про пчёл выключает компьютер (обычным выключением, без принуждения).
-    public bool BeeJokeShutdown { get; set; }
     public string CustomMini { get; set; } = Puzzle.MiniDefault;
     public string CustomTabs { get; set; } = Puzzle.TabsDefault;
     public string CustomHome { get; set; } = Puzzle.HomeDefault;
@@ -31,7 +29,7 @@ public class Settings
     public int CustomOpacity { get; set; } = 100;       // непрозрачность фона панели, 40–100 %
     public int CustomClockSize { get; set; }            // размер времени на свёрнутой панели, 12–24
     public string CustomFont { get; set; } = "";
-    public bool CustomGlow { get; set; }                // цветная подсветка снизу  // Minimal | Modern | Bee | Amber | Classic
+    public bool CustomGlow { get; set; }                // цветная подсветка снизу  // Minimal | Modern | Amber | Classic
     public bool WaveBottom { get; set; } = true;        // низ островка колышется под звук
     public bool ClipToast { get; set; } = true;
     public string CommandHotkey { get; set; } = "Ctrl+Alt+Space";

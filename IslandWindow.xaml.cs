@@ -45,6 +45,18 @@ public partial class IslandWindow : Window
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO p);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
     bool mouseWasDown;
+    // Низкоуровневый перехватчик мыши: ловит даже очень короткие клики (тап по тачпаду длится
+    // меньше одного кадра, и опрос GetAsyncKeyState раз в 33 мс его пропускал).
+    delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public int X, Y; public uint mouseData, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct POINTI { public int X, Y; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc fn, IntPtr hMod, uint threadId);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string? name);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINTI p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    IntPtr mouseHook; LowLevelMouseProc? mouseProc;
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", EntryPoint = "GetWindow")] static extern IntPtr GetWindowRel(IntPtr h, uint cmd);
@@ -105,6 +117,10 @@ public partial class IslandWindow : Window
     bool greetOn;
     double greetWidth;
     bool mediaPlaying, updatingVol, pinned, fullscreen, cardOn;
+    /// Сколько диалогов/вопросов сейчас держат панель открытой. Отдельно от кнопки «Не сворачивать»:
+    /// раньше диалоги временно включали её и при наложении двух диалогов могли оставить включённой навсегда.
+    int holds;
+    bool Held => pinned || holds > 0;
     string query = "";
     IntPtr hwnd;
     Mood? moodOverride;
@@ -163,6 +179,8 @@ public partial class IslandWindow : Window
         // Любое окно стало активным или его закончили двигать — сразу поднимаем панель обратно наверх.
         winEventProc = (_, _, _, _, _, _, _) => KeepOnTop();
         fgHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+        mouseProc = MouseHook;
+        try { mouseHook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, mouseProc, GetModuleHandle(null), 0); } catch { }
         moveHook = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
         ApplySettings();
         timer.Tick += (_, _) => Tick();
@@ -178,6 +196,7 @@ public partial class IslandWindow : Window
         for (int i = 1; i <= 5; i++) UnregisterHotKey(hwnd, i);
         try { meter.Dispose(); } catch { }
         try { mixer.Dispose(); } catch { }
+        try { if (mouseHook != IntPtr.Zero) UnhookWindowsHookEx(mouseHook); mouseHook = IntPtr.Zero; } catch { }
         try { if (fgHook != IntPtr.Zero) UnhookWinEvent(fgHook); if (moveHook != IntPtr.Zero) UnhookWinEvent(moveHook); } catch { }
         try { sys.Dispose(); } catch { }
         base.OnClosed(e);
@@ -385,7 +404,7 @@ public partial class IslandWindow : Window
         { EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut } });
     }
 
-    // ---------- Перетаскивание вдоль верхнего края ----------
+    // ---------- Перетаскивание вдоль верхнего края (и на другой монитор) ----------
     // Зажать левой кнопкой пустое место панели и вести: кнопки, ползунки и список работают как раньше,
     // потому что сами забирают нажатие. Двойной клик по пустому месту — обратно в центр.
     bool dragArmed, dragging;
@@ -411,6 +430,19 @@ public partial class IslandWindow : Window
         double dx = Forms.Cursor.Position.X - dragStartX;
         if (!dragging && Math.Abs(dx) < 5) return;          // мелкое дрожание — это ещё клик
         dragging = true;
+        // Курсор ушёл на другой монитор — панель переезжает туда же и продолжает ехать за курсором.
+        var cur = Forms.Cursor.Position;
+        var all = Forms.Screen.AllScreens;
+        int under = Array.FindIndex(all, sc0 => sc0.Bounds.Contains(cur));
+        if (under >= 0 && under != Math.Clamp(cfg.MonitorIndex, 0, all.Length - 1))
+        {
+            cfg.MonitorIndex = under;
+            monBounds = all[under].Bounds;
+            dragStartX = cur.X;
+            dragStartPos = Math.Clamp((cur.X - monBounds.Left) / (double)monBounds.Width, 0, 1);
+            dx = 0;
+            Reposition();
+        }
         var b = monBounds.Width > 0 ? monBounds : Forms.Screen.PrimaryScreen!.Bounds;
         double sc = VisualTreeHelper.GetDpi(this).DpiScaleX, winW = Width * sc;
         // крайние положения — где окно упирается в края экрана
@@ -504,6 +536,50 @@ public partial class IslandWindow : Window
         catch { return false; }
     }
 
+    IntPtr MouseHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        // только нажатия: левая, правая, средняя кнопка
+        if (nCode >= 0 && st == St.Open && (wParam == (IntPtr)0x201 || wParam == (IntPtr)0x204 || wParam == (IntPtr)0x207))
+        {
+            var d = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+            int x = d.X, y = d.Y;
+            Dispatcher.InvokeAsync(() => ClickedAt(x, y));
+        }
+        return CallNextHookEx(mouseHook, nCode, wParam, lParam);
+    }
+
+    /// Клик где-то на экране: если мимо раскрытой панели — сворачиваем сразу, не дожидаясь ухода курсора.
+    void ClickedAt(int x, int y)
+    {
+        if (st != St.Open || Held || menuOpen) return;
+        if (InIsland(x, y)) return;
+        // клик по своему же окну (меню, выпадающий список, настройки) — это не «мимо»
+        var w = WindowFromPoint(new POINTI { X = x, Y = y });
+        if (w != IntPtr.Zero)
+        {
+            GetWindowThreadProcessId(GetAncestor(w, 2), out var pid);
+            if (pid == (uint)Environment.ProcessId) return;
+        }
+        Set(St.Idle, true);
+    }
+
+    bool OwnWindowAt(int x, int y)
+    {
+        var w = WindowFromPoint(new POINTI { X = x, Y = y });
+        if (w == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(GetAncestor(w, 2), out var pid);
+        return pid == (uint)Environment.ProcessId;
+    }
+
+    bool InIsland(double x, double y)
+    {
+        if (!Island.IsVisible) return false;
+        double sc = VisualTreeHelper.GetDpi(this).DpiScaleX, m = 6 * sc;
+        var tl = Island.PointToScreen(new Point(0, 0));
+        var br = Island.PointToScreen(new Point(Island.ActualWidth, Island.ActualHeight));
+        return x >= tl.X - m && x <= br.X + m && y >= tl.Y - 3 * sc && y <= br.Y + m;
+    }
+
     // ---------- Основной цикл ----------
     int lastTimerSec = -1;
 
@@ -555,7 +631,7 @@ public partial class IslandWindow : Window
 
         // Клик (любой кнопкой мыши) мимо раскрытого острова закрывает его сразу, без анимации.
         bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
-        if (down && !mouseWasDown && st == St.Open && !inWin && !pinned && !menuOpen)
+        if (down && !mouseWasDown && st == St.Open && !inWin && !Held && !menuOpen && !OwnWindowAt(p.X, p.Y))   // запасной путь: Windows иногда молча снимает перехватчик
         {
             mouseWasDown = true;
             Set(St.Idle, true);
@@ -596,10 +672,13 @@ public partial class IslandWindow : Window
                 // Раньше панель держалась открытой, пока у любой её кнопки был фокус клавиатуры —
                 // а фокус остаётся после любого клика по вкладке или плитке. Теперь держит только
                 // набор текста (поле ввода в фокусе и печатали недавно) и зажатый ползунок.
+                // печатают — держим, но недолго после последней клавиши, если курсор ушёл
                 bool typing = IsActive && Keyboard.FocusedElement is TextBox && Body.IsKeyboardFocusWithin
-                              && (now - lastTyping).TotalSeconds < 15;
-                bool holding = Mouse.Captured != null && !dragArmed;
-                if (inWin || pinned || menuOpen || typing || holding) lastInside = now;
+                              && (now - lastTyping).TotalSeconds < 4;
+                // зажатый ползунок держит, только пока кнопка мыши действительно нажата:
+                // WPF иногда оставляет «захват» у элемента после клика, и панель переставала сворачиваться
+                bool holding = Mouse.Captured != null && !dragArmed && (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                if (inWin || Held || menuOpen || typing || holding) lastInside = now;
                 else if ((now - lastInside).TotalMilliseconds > cfg.CollapseDelayMs) Set(St.Idle);
                 break;
         }
@@ -714,6 +793,10 @@ public partial class IslandWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && st == St.Open && !menuOpen && holds == 0)
+        {
+            Set(St.Idle, true); e.Handled = true; return;     // Esc — свернуть сразу
+        }
         lastTyping = DateTime.Now;
         base.OnPreviewKeyDown(e);
     }
@@ -866,7 +949,6 @@ public partial class IslandWindow : Window
         UIElement? a = null;
         if (cfg.Character == "Photo" && PhotoHead.Exists) a = new PhotoHead(28, PhotoParams.From(cfg));
         else if (cfg.Character == "Block" || cfg.Character == "Photo") a = new BlockHead();
-        else if (cfg.Character == "Bee") a = new BeeFace();
         else if (cfg.Character == "Cat") a = new CatFace();
         else if (cfg.Character == "Eyes") a = new CharacterEyes();
         MiniChar.Content = a; miniC = a as ICharacter;
@@ -876,16 +958,14 @@ public partial class IslandWindow : Window
     static readonly (string name, string bg, string accent)[] Themes =
     {
         ("Night", "#08080B", "#8FA8FF"), ("Ocean", "#06111A", "#6FD3E8"),
-        ("Violet", "#0D0715", "#C69CFF"), ("Rose", "#150910", "#FF9EC0"),
-        ("Honey", "#140C02", "#FFC24B")
+        ("Violet", "#0D0715", "#C69CFF"), ("Rose", "#150910", "#FF9EC0")
     };
 
     /// «Свой» профиль: вид (цвета, форма) берётся из выбранной основы, а состав — из «пазлов».
     string Profile => cfg.UiProfile;
     bool Custom => Profile == "Custom";
     string Look => Custom ? cfg.CustomBase : Profile;
-    bool Modern => Look != "Classic";     // и «Новый», и «Пчелиный» — скругления и подсветка
-    bool Bee => Look == "Bee";
+    bool Modern => Look != "Classic";
     bool Amber => Look == "Amber";
     /// «Минимализм»: только самое нужное — без персонажа, приветствия, подсветки, волны,
     /// полоски нагрузки, инструментов и редких вкладок. Всё это возвращается сменой профиля.
@@ -898,43 +978,11 @@ public partial class IslandWindow : Window
     bool MiniOn(string key) => !Custom || MiniParts.Any(p => p.key == key && p.on);
     bool Wave => cfg.WaveBottom && !Minimal;
     bool StatsOn => cfg.StatsEnabled;
-    Brush? comb;
-
-    /// Фон из пчелиных сот: шестиугольники тайлом, очень бледные.
-    Brush Honeycomb()
-    {
-        if (comb != null) return comb;
-        const double R = 18;      // подобрано так, чтобы соты читались и в узкой полоске, и в раскрытой панели
-        double w = Math.Sqrt(3) * R, h = 3 * R;
-        var g = new GeometryGroup();
-        foreach (var (cx, cy) in new[] { (0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w / 2, h / 2) })
-        {
-            var pts = new PointCollection();
-            for (int k = 0; k < 6; k++)
-            {
-                double a = Math.PI / 180 * (90 + k * 60);
-                pts.Add(new Point(cx + R * Math.Cos(a), cy - R * Math.Sin(a)));
-            }
-            var fig = new PathFigure { StartPoint = pts[0], IsClosed = true };
-            for (int k = 1; k < 6; k++) fig.Segments.Add(new LineSegment(pts[k], true));
-            g.Children.Add(new PathGeometry(new[] { fig }));
-        }
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xC2, 0x4B)), 1.1);
-        var db = new DrawingBrush(new GeometryDrawing { Pen = pen, Geometry = g })
-        {
-            TileMode = TileMode.Tile, Stretch = Stretch.Fill,
-            Viewbox = new Rect(0, 0, w, h), ViewboxUnits = BrushMappingMode.Absolute,
-            Viewport = new Rect(0, 0, w, h), ViewportUnits = BrushMappingMode.Absolute
-        };
-        db.Freeze();
-        return comb = db;
-    }
-
     void Reshape()
     {
         double w = Island.ActualWidth, h = Island.ActualHeight;
         if (w <= 0 || h <= 0) return;
-        ShapePath.Data = GlowPath.Data = CombPath.Data = ShapeHelper.Outer(w, h, waveAmp, wavePhase);
+        ShapePath.Data = GlowPath.Data = ShapeHelper.Outer(w, h, waveAmp, wavePhase);
         Clipper.Clip = ShapeHelper.Inner(w, h);
     }
 
@@ -961,33 +1009,29 @@ public partial class IslandWindow : Window
     /// мягче поверхности и подсветка цветом темы по нижнему краю.
     void ApplyProfile()
     {
-        bool m = Modern, b = Bee, am = Amber;
-        // Пчелиный — тёплые медовые поверхности, Янтарный — наоборот, чёрные блоки на янтарном фоне.
-        string Tint(string warm, string cold) => b ? warm : cold;
+        bool m = Modern, am = Amber;
+        // Янтарный — чёрные блоки на янтарном фоне.
         string[] amber = { "#E6000000", "#E6000000", "#D9000000", "#CC000000", "#BF000000", "#59FFFFFF", "#73FFFFFF", "#4DFFFFFF", "#8CFFFFFF" };
         int ai = 0;
         ShapeHelper.F = m ? 18 : 14;
         ShapeHelper.MaxR = m ? 34 : 26;
         Clipper.Margin = new Thickness(ShapeHelper.F, 0, ShapeHelper.F, 0);
         void Set(string key, string color) => Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        Set("PanelBg",  am ? amber[ai++] : Tint("#1EFFD27A", m ? "#1AFFFFFF" : "#12FFFFFF"));
-        Set("CardBg",   am ? amber[ai++] : Tint("#22FFD27A", m ? "#1CFFFFFF" : "#14FFFFFF"));
-        Set("SoftBg",   am ? amber[ai++] : Tint("#26FFD27A", m ? "#20FFFFFF" : "#16FFFFFF"));
-        Set("RowBg",    am ? amber[ai++] : Tint("#28FFD27A", m ? "#22FFFFFF" : "#18FFFFFF"));
-        Set("CircleBg", am ? amber[ai++] : Tint("#33FFD27A", m ? "#2CFFFFFF" : "#22FFFFFF"));
-        Set("HoverBg",  am ? amber[ai++] : Tint("#3AFFD27A", m ? "#33FFFFFF" : "#26FFFFFF"));
-        Set("SelBg",    am ? amber[ai++] : Tint("#45FFD27A", m ? "#3DFFFFFF" : "#2AFFFFFF"));
-        Set("TrackBg",  am ? amber[ai++] : Tint("#40FFD27A", m ? "#3AFFFFFF" : "#33FFFFFF"));
-        Set("LineBg",   am ? amber[ai++] : Tint("#66FFD27A", m ? "#55FFFFFF" : "#40FFFFFF"));
+        Set("PanelBg",  am ? amber[ai++] : (m ? "#1AFFFFFF" : "#12FFFFFF"));
+        Set("CardBg",   am ? amber[ai++] : (m ? "#1CFFFFFF" : "#14FFFFFF"));
+        Set("SoftBg",   am ? amber[ai++] : (m ? "#20FFFFFF" : "#16FFFFFF"));
+        Set("RowBg",    am ? amber[ai++] : (m ? "#22FFFFFF" : "#18FFFFFF"));
+        Set("CircleBg", am ? amber[ai++] : (m ? "#2CFFFFFF" : "#22FFFFFF"));
+        Set("HoverBg",  am ? amber[ai++] : (m ? "#33FFFFFF" : "#26FFFFFF"));
+        Set("SelBg",    am ? amber[ai++] : (m ? "#3DFFFFFF" : "#2AFFFFFF"));
+        Set("TrackBg",  am ? amber[ai++] : (m ? "#3AFFFFFF" : "#33FFFFFF"));
+        Set("LineBg",   am ? amber[ai++] : (m ? "#55FFFFFF" : "#40FFFFFF"));
         MiniClock.FontSize = Custom && cfg.CustomClockSize > 0 ? Math.Clamp(cfg.CustomClockSize, 12, 24) : m ? 17 : 16;
         Resources["BlockR"] = new CornerRadius(Custom && cfg.CustomRound >= 0 ? Math.Clamp(cfg.CustomRound, 0, 30) : am ? 22 : 18);
         Island.SetValue(System.Windows.Documents.TextElement.FontFamilyProperty, new FontFamily(Custom && cfg.CustomFont.Trim().Length > 0 ? cfg.CustomFont.Trim() + ", Segoe UI" : "Segoe UI Variable Text, Segoe UI"));
-        CombPath.Fill = b ? Honeycomb() : null;
-        CombPath.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
-        // разделитель стоит перед погодой: без погоды не нужен ни он, ни цветок
+        // разделитель стоит перед погодой: без погоды он не нужен
         bool sep = cfg.WeatherEnabled && MiniOn("weather") && WeatherHasLeftNeighbour();
-        MiniFlower.Visibility = sep && b ? Visibility.Visible : Visibility.Collapsed;
-        MiniSep.Visibility = sep && !b ? Visibility.Visible : Visibility.Collapsed;
+        MiniSep.Visibility = sep ? Visibility.Visible : Visibility.Collapsed;
         if (Minimal)
         {
             // плоские спокойные поверхности, одна яркость на всё
@@ -1024,7 +1068,7 @@ public partial class IslandWindow : Window
         {
             ["char"] = new UIElement[] { MiniChar, MiniHello }, ["cover"] = new UIElement[] { MiniCoverBox },
             ["clock"] = new UIElement[] { MiniClock }, ["date"] = new UIElement[] { MiniDate },
-            ["weather"] = new UIElement[] { MiniFlower, MiniSep, MiniWx }, ["music"] = new UIElement[] { Eq }
+            ["weather"] = new UIElement[] { MiniSep, MiniWx }, ["music"] = new UIElement[] { Eq }
         };
         var order = MiniParts.Select(p => p.key).ToList();
         if (!Custom) order = new() { "char", "cover", "clock", "date", "weather", "music" };
@@ -1103,8 +1147,7 @@ public partial class IslandWindow : Window
     {
         var t = Themes.FirstOrDefault(x => x.name == cfg.Theme);
         if (t.name == null) t = Themes[0];
-        if (Bee) t = ("Bee", "#17100A", "#FFC24B");       // у пчелиного профиля палитра своя
-        if (Amber) t = ("Amber", "#C8761C", "#FFE7C4");   // и у янтарного тоже
+        if (Amber) t = ("Amber", "#C8761C", "#FFE7C4");   // у янтарного палитра своя
         if (Minimal) t = ("Minimal", "#0A0A0B", "#8FA8FF"); // чёрный фон, спокойный синий акцент
         if (Custom)
         {
@@ -1243,19 +1286,20 @@ public partial class IslandWindow : Window
     /// Маленький крестик в шапке: закрывает саму программу, поэтому спрашиваем.
     void Quit_Click(object s, RoutedEventArgs e)
     {
-        bool was = pinned; pinned = true;          // пока висит вопрос, панель не убегает
+        holds++;          // пока висит вопрос, панель не убегает
         try
         {
             if (Confirm.Ask($"Закрыть {Branding.Name}? Панель пропадёт до следующего запуска — значок на рабочем столе вернёт её."))
                 RunCommand?.Invoke("выход");
         }
-        finally { pinned = was; }
+        finally { holds = Math.Max(0, holds - 1); }
     }
     void Pin_Click(object s, RoutedEventArgs e)
     {
         pinned = !pinned;
         BtnPin.Content = pinned ? "\uE77A" : "\uE718";
-        BtnPin.ToolTip = pinned ? "Снова сворачивать при уходе курсора" : "Не сворачивать";
+        BtnPin.ToolTip = pinned ? "Закреплено: панель не сворачивается. Нажмите, чтобы снова сворачивать" : "Не сворачивать";
+        if (pinned) BtnPin.Foreground = accent; else BtnPin.ClearValue(ForegroundProperty);
     }
 
     // ---------- Главная: плеер, громкость, инструменты, быстрые запуски ----------
@@ -1484,7 +1528,7 @@ public partial class IslandWindow : Window
 
     void AddProgram()
     {
-        bool was = pinned; pinned = true;
+        holds++;
         try
         {
             var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Выберите программу", Filter = "Программы и ярлыки|*.exe;*.lnk|Все файлы|*.*" };
@@ -1496,7 +1540,7 @@ public partial class IslandWindow : Window
                 cfg.Save(); RefreshQuick();
             }
         }
-        finally { pinned = was; }
+        finally { holds = Math.Max(0, holds - 1); }
     }
 
     // ---------- Буфер обмена ----------
@@ -1536,7 +1580,7 @@ public partial class IslandWindow : Window
     void SaveClipImage(ClipEntry c)
     {
         if (!c.IsImage) return;
-        bool was = pinned; pinned = true;        // окно не должно убежать, пока открыт диалог
+        holds++;        // окно не должно убежать, пока открыт диалог
         try
         {
             var dlg = new Microsoft.Win32.SaveFileDialog
@@ -1549,14 +1593,14 @@ public partial class IslandWindow : Window
             System.IO.File.Copy(c.Image, dlg.FileName, true);
         }
         catch (Exception ex) { Msg.Show("Не удалось сохранить: " + ex.Message, Branding.Name); }
-        finally { pinned = was; }
+        finally { holds = Math.Max(0, holds - 1); }
     }
 
     void ClearAll_Click(object s, RoutedEventArgs e)
     {
-        bool was = pinned; pinned = true;
+        holds++;
         if (Confirm.Ask("Удалить всю историю буфера, включая закреплённые?")) clips.Clear();
-        pinned = was;
+        holds = Math.Max(0, holds - 1);
     }
 
     static T? FindParent<T>(DependencyObject d) where T : DependencyObject
@@ -1649,9 +1693,9 @@ public partial class IslandWindow : Window
         var add = new Button { Style = (Style)FindResource("Card"), Content = "+", Padding = new Thickness(4, 0, 4, 0), ToolTip = "Новая заметка" };
         add.Click += (_, _) =>
         {
-            bool was = pinned; pinned = true;
+            holds++;
             var n = Microsoft.VisualBasic.Interaction.InputBox("Название заметки:", "Новая заметка", "");
-            pinned = was;
+            holds = Math.Max(0, holds - 1);
             if (!string.IsNullOrWhiteSpace(n)) { notes.Add(new NoteTab { Name = n.Trim() }); SaveNotes(); SelectNote(notes.Count - 1); }
         };
         NoteTabs.Children.Add(add);
@@ -1697,9 +1741,9 @@ public partial class IslandWindow : Window
 
     void TimerCustom_Click(object s, RoutedEventArgs e)
     {
-        bool was = pinned; pinned = true;
+        holds++;
         var txt = Microsoft.VisualBasic.Interaction.InputBox("Сколько минут?", "Свой таймер", "7");
-        pinned = was;
+        holds = Math.Max(0, holds - 1);
         if (double.TryParse(txt.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var m) && m > 0) SetTimerMinutes(m);
     }
 
