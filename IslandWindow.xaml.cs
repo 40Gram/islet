@@ -187,6 +187,7 @@ public partial class IslandWindow : Window
         timer.Start();
         wxTimer.Tick += async (_, _) => await RefreshWeatherAsync();
         wxTimer.Start();
+        SetupBattery();
         await media.InitAsync();
     }
 
@@ -196,6 +197,7 @@ public partial class IslandWindow : Window
         for (int i = 1; i <= 5; i++) UnregisterHotKey(hwnd, i);
         try { meter.Dispose(); } catch { }
         try { mixer.Dispose(); } catch { }
+        try { batt?.Dispose(); } catch { }
         try { if (mouseHook != IntPtr.Zero) UnhookWindowsHookEx(mouseHook); mouseHook = IntPtr.Zero; } catch { }
         try { if (fgHook != IntPtr.Zero) UnhookWinEvent(fgHook); if (moveHook != IntPtr.Zero) UnhookWinEvent(moveHook); } catch { }
         try { sys.Dispose(); } catch { }
@@ -206,6 +208,7 @@ public partial class IslandWindow : Window
     IntPtr WndProc(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
     {
         if (msg == WM_CLIPBOARDUPDATE) clips.OnClipboardChanged();
+        else if (msg == 0x0219 /* WM_DEVICECHANGE */) batt?.DeviceChanged();
         else if (msg == WM_HOTKEY)
         {
             switch (w.ToInt32())
@@ -247,6 +250,7 @@ public partial class IslandWindow : Window
 
     public void ApplySettings()
     {
+        if (hwnd != IntPtr.Zero) SetupBattery();
         if (cfg.Hidden) Hide(); else { Show(); Reposition(); }
         monAt = DateTime.MinValue;
         if (!(Custom ? MiniOn("cover") : cfg.MiniCoverShown)) { MiniCoverBox.Visibility = Visibility.Collapsed; MiniCover.Source = null; }
@@ -277,7 +281,10 @@ public partial class IslandWindow : Window
     void SizeCover()
     {
         if (!Minimal || MusicCard.ActualHeight <= 0) return;
-        double maxH = Math.Min(Math.Max(60, MusicCard.ActualHeight - 28), 236), maxW = 300;
+        // справа от обложки нужно место под название, исполнителя и время — не меньше ~180 px,
+        // иначе от названия остаётся «С…», а время налезает само на себя
+        double maxH = Math.Min(Math.Max(60, MusicCard.ActualHeight - 28), 236);
+        double maxW = Math.Clamp(MusicCard.ActualWidth - 28 - 26 - 180, 90, 300);
         double a = 1;
         if (Cover.Source is ImageSource src && src.Height > 0) a = Math.Clamp(src.Width / src.Height, 0.75, 2.0);
         double h = maxH, w = h * a;
@@ -561,6 +568,114 @@ public partial class IslandWindow : Window
         return ci.DateTimeFormat.GetAbbreviatedDayName(d.DayOfWeek).TrimEnd('.') + ", " + d.Day + " " + ci.DateTimeFormat.AbbreviatedMonthGenitiveNames[d.Month - 1].TrimEnd('.');
     }
 
+    // ---------- Заряд мыши и геймпада ----------
+    BatteryService? batt;
+    readonly HashSet<string> lowWarned = new();
+    readonly Dictionary<string, BatteryService.Item> battPrev = new();
+
+    /// Карточка про заряд: на свёрнутой панели — всплывающей карточкой, иначе — уведомлением Windows.
+    void BattCard(string icon, string title, string sub)
+    {
+        if (ShowCard(icon, title, sub, null, 5)) return;
+        if (st == St.Open) return;                       // панель и так открыта — чип с зарядом виден
+        try { ((App)Application.Current).Toast(title + " — " + sub); } catch { }
+    }
+
+    void SetupBattery()
+    {
+        if (!cfg.BatteryEnabled) { batt?.Dispose(); batt = null; BattPanel.Visibility = Visibility.Collapsed; RenderMiniBattery(Array.Empty<BatteryService.Item>()); return; }
+        if (batt != null) { RenderBattery(batt.Items); return; }
+        batt = new BatteryService();
+        batt.Updated += items => Dispatcher.BeginInvoke(() => { try { RenderBattery(items); } catch { } });
+    }
+
+    void RenderBattery(IReadOnlyList<BatteryService.Item> items)
+    {
+        BattPanel.Children.Clear();
+        RenderMiniBattery(items);
+        if (!cfg.BatteryEnabled || items.Count == 0) { BattPanel.Visibility = Visibility.Collapsed; return; }
+        foreach (var it in items.OrderBy(i => i.Kind).Take(4))
+        {
+            bool low = it.Percent <= 15 && !it.Charging;
+            var fg = low ? new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B)) : null;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var icon = new TextBlock
+            {
+                Text = it.Kind switch { BatteryService.Kind.Mouse => "\uE962", BatteryService.Kind.Headset => "\uE7F6", _ => "\uE7FC" },
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75, Margin = new Thickness(0, 0, 6, 0)
+            };
+            var txt = new TextBlock { Text = it.Percent + "%", FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            if (fg != null) { icon.Foreground = fg; txt.Foreground = fg; }
+            row.Children.Add(icon); row.Children.Add(txt);
+            if (it.Charging)
+                row.Children.Add(new TextBlock
+                {
+                    Text = "\uE945", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x7C, 0xE0, 0x8A)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0)
+                });
+            var chip = new Border
+            {
+                Child = row, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(3, 0, 3, 0),
+                ToolTip = it.Name + ": " + it.Percent + "%" + (it.Charging ? (L.En ? " (charging)" : " (заряжается)") : "")
+            };
+            chip.SetResourceReference(Border.BackgroundProperty, "SoftBg");
+            BattPanel.Children.Add(chip);
+            // разок предупреждаем, когда заряд совсем кончается
+            if (it.Percent <= 10 && !it.Charging && lowWarned.Add(it.Name)) BattCard("🪫", (L.En ? "Battery low: " : "Садится батарея: ") + it.Name, it.Percent + "%");
+            if (it.Percent > 20) lowWarned.Remove(it.Name);
+            // поставили на зарядку / зарядились до 100% — всплывающая карточка
+            if (battPrev.TryGetValue(it.Name, out var was))
+            {
+                if (it.Charging && !was.Charging)
+                    BattCard("⚡", (L.En ? "Charging: " : "Заряжается: ") + it.Name, it.Percent + "%");
+                else if (it.Percent >= 100 && was.Percent < 100)
+                    BattCard("🔋", (L.En ? "Fully charged: " : "Заряжено: ") + it.Name, "100%");
+            }
+        }
+        // помним и пропавшие на время устройства: при перетыкании кабеля наушники на пару секунд исчезают,
+        // и без этого «поставили на зарядку» не с чем было бы сравнить
+        foreach (var it in items) battPrev[it.Name] = it;
+        BattPanel.Visibility = Visibility.Visible;
+    }
+
+    /// Свёрнутый остров: маленькие значки с процентами справа, после погоды.
+    void RenderMiniBattery(IReadOnlyList<BatteryService.Item> items)
+    {
+        MiniBatt.Children.Clear();
+        bool on = cfg.BatteryEnabled && cfg.MiniBattery && items.Count > 0;
+        if (on)
+        {
+            bool first = true;
+            foreach (var it in items.OrderBy(i => i.Kind).Take(3))
+            {
+                bool low = it.Percent <= 15 && !it.Charging;
+                Brush? red = low ? new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B)) : null;
+                var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(first ? 0 : 10, 0, 0, 0) };
+                var icon = new TextBlock
+                {
+                    Text = it.Kind switch { BatteryService.Kind.Mouse => "\uE962", BatteryService.Kind.Headset => "\uE7F6", _ => "\uE7FC" },
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Opacity = 0.7,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 5, 0)
+                };
+                var txt = new TextBlock { Text = it.Percent + "%", FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                if (red != null) { icon.Foreground = red; txt.Foreground = red; } else txt.Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xCB, 0xD8));
+                row.Children.Add(icon); row.Children.Add(txt);
+                if (it.Charging)
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = "\uE945", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x7C, 0xE0, 0x8A)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 1, 0, 0)
+                    });
+                row.ToolTip = it.Name + ": " + it.Percent + "%";
+                MiniBatt.Children.Add(row);
+                first = false;
+            }
+        }
+        MiniBatt.Visibility = MiniBattSep.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        FitMini();
+    }
+
     /// Время и полная дата сверху главной: «14:31  четверг, 12 ноября», справа погода.
     void UpdateHomeClock(DateTime now)
     {
@@ -793,6 +908,7 @@ public partial class IslandWindow : Window
     // quick = true: без анимации (мгновенно), для «экстренного» закрытия кликом мимо острова
     void Set(St s, bool quick = false)
     {
+        if (s == St.Open && st != St.Open) batt?.RefreshSoon();
         st = s; since = lastInside = DateTime.Now; hoverSince = null;
         bool open = s == St.Open, always = Always, rm = cfg.ReduceMotion || quick;
         double w, h, o = 1;
@@ -1130,12 +1246,14 @@ public partial class IslandWindow : Window
         {
             ["char"] = new UIElement[] { MiniChar, MiniHello }, ["cover"] = new UIElement[] { MiniCoverBox },
             ["clock"] = new UIElement[] { MiniClock }, ["date"] = new UIElement[] { MiniDate },
-            ["weather"] = new UIElement[] { MiniSep, MiniWx }, ["music"] = new UIElement[] { Eq }
+            ["weather"] = new UIElement[] { MiniSep, MiniWx }, ["music"] = new UIElement[] { Eq },
+            ["battery"] = new UIElement[] { MiniBattSep, MiniBatt }
         };
         var order = MiniParts.Select(p => p.key).ToList();
-        if (!Custom) order = new() { "char", "cover", "clock", "date", "weather", "music" };
+        if (!Custom) order = new() { "char", "cover", "clock", "date", "weather", "battery", "music" };
+        if (!order.Contains("battery")) order.Add("battery");       // в конструкторе такого кусочка нет — ставим в конец
         Mini.Children.Clear();
-        foreach (var k in order) foreach (var el in groups[k]) Mini.Children.Add(el);
+        foreach (var k in order) if (groups.TryGetValue(k, out var g)) foreach (var el in g) Mini.Children.Add(el);
     }
 
     /// Разделитель перед погодой нужен, только если слева от неё что-то есть.

@@ -6,9 +6,9 @@
 public static class Branding
 {
     public const string Name = "Islet";
-    public const string Version = "1.0.2";
+    public const string Version = "1.0.3";
     /// Страница проекта на GitHub — сюда ведут «Проверить обновления» и ссылка в справке.
-    public const string RepoUrl = "https://github.com/comfypavl6621-art/islet";
+    public const string RepoUrl = "https://github.com/40Gram/islet";
     /// Ссылка на донат (PayPal.Me, Ko-fi, Boosty…). Пусто — кнопка «Поддержать автора» скрыта.
     public const string DonateUrl = "";
 

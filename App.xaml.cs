@@ -267,6 +267,12 @@ public partial class App : Application
     }
 
     static string Fmt(long b) => b >= 1 << 30 ? $"{b / 1073741824.0:0.0} ГБ" : b >= 1 << 20 ? $"{b / 1048576.0:0.0} МБ" : $"{b / 1024.0:0} КБ";
+    /// Уведомление Windows из трея (когда всплывающую карточку показать негде).
+    internal void Toast(string msg)
+    {
+        try { tray?.ShowBalloonTip(4000, Branding.Name, L.T(msg), Forms.ToolTipIcon.Info); } catch { }
+    }
+
     void Notify(string msg)
     {
         msg = L.T(msg);

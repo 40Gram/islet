@@ -27,7 +27,7 @@ CUSTOM PROFILE (Settings → Builder)
 Build the panel like a puzzle: collapsed panel (character, time, date, weather, music bars, cover), tabs, Home blocks (time and date, music, volume, shortcuts, tools), Controls tiles and the bottom row. Drag a piece to reorder; drag it into “Spare” or click it to hide. Choose whose colours and shape to use, and in “Appearance” set accent and background colour, block rounding, background opacity, time size, font and the bottom glow. After “Save” the “Custom” profile turns on. “Reset the builder” restores the defaults.
 
 MOVE THE PANEL
-Hold the left button on an empty spot of the panel and drag left or right — it slides along the top edge and remembers the spot. Drag onto another monitor and it moves there. Near the middle it snaps to the centre. Double-click an empty spot (or Settings → General → “Move the panel back to the centre”) to centre it.
+Hold the left button on an empty spot of the panel and drag left or right — it slides along the top edge and remembers the spot. The middle of the Home header shows the battery of your wireless mouse, gamepad and Bluetooth headphones (Logitech, DualSense/DualShock, Xbox, headphones and other Bluetooth devices); turn it off in Settings → General. Drag onto another monitor and it moves there. Near the middle it snaps to the centre. Double-click an empty spot (or Settings → General → “Move the panel back to the centre”) to centre it.
 
 CLICK A POINT BY KEY (Settings → Auto)
 “+ Add a point” → “Pick a point…” (the screen dims, click the spot) → set a key → “Save”. Pressing the key left-clicks that spot and (optionally) returns the cursor. “Test” clicks after 3 seconds. If a game runs as administrator, run Islet as administrator too.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+- Battery of your wireless mouse, gamepad and headphones in the middle of the Home header: Logitech (Lightspeed, Unifying, Bolt, Bluetooth), DualSense / DualShock 4, Xbox controllers, MCHOSE V9 / V9 PRO headsets (over the dongle and while charging by cable) and any Bluetooth device Windows knows the charge of.
+- The same battery as small icons on the collapsed island (right side); both can be switched off in Settings → General.
+- A lightning bolt while charging that appears and disappears within seconds; pop-up cards when you plug in to charge, when it reaches 100% and when the battery runs low.
+- Unplugged devices vanish from the list in 1–3 seconds.
+- Music card: a wide video thumbnail no longer squeezes the title to one letter, and the elapsed / remaining time no longer overlap.
+
 ## 1.0.2
 - Smooth dragging between monitors: the panel follows the cursor across the screen border, and after you let go it glides fully onto the screen where most of it is. No more jumps.
 

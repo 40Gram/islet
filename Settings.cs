@@ -130,6 +130,10 @@ public class Settings
     public string SearchName { get; set; } = "Яндекс";
     public string SearchUrl { get; set; } = "https://yandex.ru/search/?text=";
     public bool WeatherEnabled { get; set; } = true;
+    /// Заряд беспроводной мыши и геймпада посередине шапки главной.
+    public bool BatteryEnabled { get; set; } = true;
+    /// Тот же заряд маленькими значками на свёрнутом острове (справа).
+    public bool MiniBattery { get; set; } = true;
     public string City { get; set; } = "";
     public string CityName { get; set; } = "";
     public double? Lat { get; set; }

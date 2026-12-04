@@ -109,6 +109,8 @@ public class SettingsWindow : Window
         Combo("Монитор", scr, () => cfg.MonitorIndex.ToString(), v => cfg.MonitorIndex = int.Parse(v));
         Head("Погода");
         Chk("Показывать погоду", cfg.WeatherEnabled, v => cfg.WeatherEnabled = v);
+        Chk("Показывать заряд мыши, геймпада и наушников", cfg.BatteryEnabled, v => cfg.BatteryEnabled = v);
+        Chk("Заряд и на свёрнутом острове (справа)", cfg.MiniBattery, v => cfg.MiniBattery = v);
         Txt("Город", cfg.City, v => { if (v.Trim() != cfg.City) { cfg.City = v.Trim(); cfg.Lat = null; cfg.Lon = null; } });
 
         // ---------- Конструктор своего профиля ----------
