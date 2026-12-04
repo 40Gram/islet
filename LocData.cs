@@ -7,7 +7,7 @@ public static class LocData
     public static readonly string[] Pairs =
     {
         "Заряд и на свёрнутом острове (справа)", "Battery on the collapsed island too (right side)",
-        "Показывать заряд мыши, геймпада и наушников", "Show mouse, gamepad and headphone battery",
+        "Показывать заряд мыши, клавиатуры, геймпада и наушников", "Show mouse, keyboard, gamepad and headphone battery",
         "Сворачивать через, мс после ухода курсора (0 — сразу)", "Collapse after, ms once the cursor leaves (0 — instantly)",
         "Панель можно передвинуть вдоль верхнего края и на другой монитор: зажмите левой кнопкой пустое место на ней и ведите. Двойной клик по пустому месту — обратно в центр. Esc или клик мимо — свернуть сразу.", "You can move the panel along the top edge and to another monitor: hold the left button on an empty spot and drag. Double-click an empty spot to centre it again. Esc or a click outside collapses it at once.",
         "Закреплено: панель не сворачивается. Нажмите, чтобы снова сворачивать", "Pinned: the panel stays open. Click to let it collapse again",

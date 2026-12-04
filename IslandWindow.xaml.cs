@@ -601,7 +601,7 @@ public partial class IslandWindow : Window
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var icon = new TextBlock
             {
-                Text = it.Kind switch { BatteryService.Kind.Mouse => "\uE962", BatteryService.Kind.Headset => "\uE7F6", _ => "\uE7FC" },
+                Text = it.Kind switch { BatteryService.Kind.Mouse => "\uE962", BatteryService.Kind.Keyboard => "\uE765", BatteryService.Kind.Headset => "\uE7F6", _ => "\uE7FC" },
                 FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14,
                 VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75, Margin = new Thickness(0, 0, 6, 0)
             };
@@ -647,14 +647,14 @@ public partial class IslandWindow : Window
         if (on)
         {
             bool first = true;
-            foreach (var it in items.OrderBy(i => i.Kind).Take(3))
+            foreach (var it in items.OrderBy(i => i.Kind).Take(4))
             {
                 bool low = it.Percent <= 15 && !it.Charging;
                 Brush? red = low ? new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B)) : null;
                 var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(first ? 0 : 10, 0, 0, 0) };
                 var icon = new TextBlock
                 {
-                    Text = it.Kind switch { BatteryService.Kind.Mouse => "\uE962", BatteryService.Kind.Headset => "\uE7F6", _ => "\uE7FC" },
+                    Text = it.Kind switch { BatteryService.Kind.Mouse => "\uE962", BatteryService.Kind.Keyboard => "\uE765", BatteryService.Kind.Headset => "\uE7F6", _ => "\uE7FC" },
                     FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Opacity = 0.7,
                     VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 5, 0)
                 };

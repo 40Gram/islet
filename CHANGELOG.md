@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+- Keyboards too: battery of wireless keyboards next to the mouse, gamepad and headphones (keyboard icon).
+- Works with almost any model: besides Logitech, Sony, Xbox and MCHOSE, Islet now reads the standard HID “Battery Strength” field that many wireless keyboards, mice and their dongles report, and recognises Bluetooth keyboards, mice and gamepads by their Bluetooth device class, not only by name.
+
 ## 1.0.3
 - Battery of your wireless mouse, gamepad and headphones in the middle of the Home header: Logitech (Lightspeed, Unifying, Bolt, Bluetooth), DualSense / DualShock 4, Xbox controllers, MCHOSE V9 / V9 PRO headsets (over the dongle and while charging by cable) and any Bluetooth device Windows knows the charge of.
 - The same battery as small icons on the collapsed island (right side); both can be switched off in Settings → General.

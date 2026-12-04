@@ -10,15 +10,16 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DynamicIsland;
 
-/// Заряд беспроводных мышей и геймпадов. Источники:
+/// Заряд беспроводных мышей, клавиатур, геймпадов и наушников. Источники:
 ///  • Xbox-геймпады — через XInput;
 ///  • любые Bluetooth-устройства, про которые Windows сама знает заряд (то же число, что в «Параметрах»);
+///  • любые USB/радио-устройства со стандартным полем заряда HID (многие клавиатуры и мыши с донглом);
 ///  • DualSense / DualShock 4 — из их HID-отчёта (по проводу и по Bluetooth);
 ///  • мыши Logitech (Lightspeed, Unifying, Bolt и по Bluetooth) — по протоколу HID++ 2.0.
 /// Всё читается в фоне раз в минуту; ничего не пишет в устройства, кроме стандартных запросов HID++.
 sealed class BatteryService : IDisposable
 {
-    public enum Kind { Mouse, Pad, Headset }
+    public enum Kind { Mouse, Keyboard, Pad, Headset }
     public sealed record Item(Kind Kind, string Name, int Percent, bool Charging, string Src = "");
 
     public event Action<IReadOnlyList<Item>>? Updated;
@@ -89,6 +90,7 @@ sealed class BatteryService : IDisposable
                 try { Add(Sony.Read()); } catch { }
                 try { Add(Mchose.Read()); } catch { }
                 try { Add(Bluetooth.Read()); } catch { }
+                try { Add(StandardHid.Read()); } catch { }
                 // Xbox-геймпад по Bluetooth уже найден под своим именем — XInput его не дублирует
                 try { if (!list.Any(x => x.Kind == Kind.Pad && x.Name.Contains("xbox", StringComparison.OrdinalIgnoreCase))) Add(XInput.Read()); } catch { }
                 quick = list;
@@ -146,6 +148,25 @@ sealed class BatteryService : IDisposable
     static class Bluetooth
     {
         static readonly Guid BattKey = new("104EA319-6EE2-4701-BD47-8DDBF425BBE5");   // DEVPKEY_Bluetooth_Battery, pid 2
+        static readonly Guid CodKey = new("2BD67D8B-8BEB-48D5-87E0-6CDA3428040A");    // DEVPKEY_Bluetooth_ClassOfDevice, pid 10
+
+        /// Класс Bluetooth-устройства: периферия (клавиатура/мышь) или звук. null — Windows не знает.
+        static Kind? FromClassOfDevice(IntPtr set, ref Native.SP_DEVINFO_DATA data)
+        {
+            var key = new Native.DEVPROPKEY { fmtid = CodKey, pid = 10 };
+            var b = new byte[8];
+            if (!Native.SetupDiGetDevicePropertyW(set, ref data, ref key, out _, b, (uint)b.Length, out uint n, 0) || n < 4) return null;
+            uint cod = BitConverter.ToUInt32(b, 0);
+            uint major = (cod >> 8) & 0x1F, minor = (cod >> 2) & 0x3F;
+            if (major == 0x04) return Kind.Headset;                        // аудио
+            if (major == 0x05)                                            // периферия
+            {
+                if ((minor & 0x10) != 0) return Kind.Keyboard;            // клавиатура (и клавиатура+мышь)
+                if ((minor & 0x20) != 0) return Kind.Mouse;               // указатель
+                if ((minor & 0x0F) is 1 or 2) return Kind.Pad;            // джойстик / геймпад
+            }
+            return null;
+        }
 
         public static IEnumerable<Item> Read()
         {
@@ -164,8 +185,8 @@ sealed class BatteryService : IDisposable
                     if (pct > 100) continue;
                     var name = Native.FriendlyName(set, ref data);
                     if (name.Length == 0) continue;
-                    // мышь/геймпад узнаём по названию; всё остальное с батареей по Bluetooth — это почти всегда наушники
-                    var kind = Classify(name) ?? (NotHeadset(name) ? null : Kind.Headset);
+                    // сначала по названию, потом по классу Bluetooth-устройства; остальное с батареей — почти всегда наушники
+                    var kind = Classify(name) ?? FromClassOfDevice(set, ref data) ?? (NotHeadset(name) ? null : Kind.Headset);
                     if (kind == null) continue;
                     // у наушников Windows часто заводит несколько узлов («Stereo», «Hands-Free») — убираем приписки
                     if (kind == Kind.Headset) name = CleanAudioName(name);
@@ -180,7 +201,7 @@ sealed class BatteryService : IDisposable
     static bool NotHeadset(string name)
     {
         var n = name.ToLowerInvariant();
-        string[] other = { "keyboard", "клавиатур", "keys", "phone", "телефон", "iphone", "galaxy s", "pixel", "watch", "часы", "pen", "перо", "remote", "пульт" };
+        string[] other = { "phone", "телефон", "iphone", "galaxy s", "pixel", "watch", "часы", "pen", "перо", "remote", "пульт" };
         return other.Any(n.Contains);
     }
 
@@ -200,6 +221,8 @@ sealed class BatteryService : IDisposable
                            "viper", "deathadder", "basilisk", "orochi", "pulsefire", "rival", "aerox", "model o", "model d", "trackball", "pebble", "lift" };
         string[] head = { "headphone", "headset", "наушник", "гарнитур", "buds", "airpods", "earbuds", "soundcore", "anker", "liberty", "life q", "space one",
                           "wh-", "wf-", "jbl", "beats", "bose", "sennheiser", "momentum", "hyperx", "cloud", "arctis", "nova", "freebuds", "redmi buds", "nothing ear" };
+        string[] kb = { "keyboard", "клавиатур", "keys", "mx mechanical", "craft", "k380", "k400", "k780", "k850", "g915", "g913", "g715", "magic keyboard", "blackwidow", "huntsman", "apex", "alloy", "keychron", "akko", "mchose k", "ajazz" };
+        if (kb.Any(n.Contains)) return Kind.Keyboard;
         if (head.Any(n.Contains)) return Kind.Headset;
         if (pad.Any(n.Contains)) return Kind.Pad;
         if (mouse.Any(n.Contains)) return Kind.Mouse;
@@ -277,6 +300,36 @@ sealed class BatteryService : IDisposable
         }
     }
 
+    // ------------------------------------------------------------------ Любые HID-устройства со стандартным зарядом
+    // Многие беспроводные клавиатуры, мыши и их донглы сообщают заряд стандартным полем HID «Battery Strength».
+    // Его же читает Windows. Модель не важна — лишь бы устройство это поле отдавало.
+    static class StandardHid
+    {
+        public static IEnumerable<Item> Read()
+        {
+            var r = new List<Item>();
+            // Logitech, Sony и MCHOSE читаются своими способами точнее — здесь их пропускаем
+            foreach (var g in Hid.Devices().Where(d => d.Batt is { Length: > 0 } && d.Vid is not (0x046D or 0x054C or 0x291D or 0x0D8C)).GroupBy(d => (d.Vid, d.Pid, d.Product)))
+            {
+                int? pct = null;
+                foreach (var d in g) { pct = Hid.ReadStandardBattery(d); if (pct != null) break; }
+                if (pct == null) continue;
+                // что это: по главной коллекции устройства (клавиатура/мышь/геймпад), потом по названию
+                var all = Hid.Devices().Where(x => x.Vid == g.Key.Vid && x.Pid == g.Key.Pid).ToList();
+                Kind? kind = all.Any(x => x.UsagePage == 1 && x.Usage == 6) ? Kind.Keyboard
+                           : all.Any(x => x.UsagePage == 1 && x.Usage == 2) ? Kind.Mouse
+                           : all.Any(x => x.UsagePage == 1 && x.Usage is 4 or 5) ? Kind.Pad
+                           : Classify(g.Key.Product);
+                // у донгла «мышь+клавиатура» обе коллекции — решает название
+                if (kind == Kind.Keyboard && all.Any(x => x.UsagePage == 1 && x.Usage == 2) && Classify(g.Key.Product) is Kind byName) kind = byName;
+                if (kind == null) continue;
+                string name = g.Key.Product.Length > 0 ? g.Key.Product : kind switch { Kind.Keyboard => "Клавиатура", Kind.Mouse => "Мышь", _ => "Геймпад" };
+                r.Add(new Item(kind.Value, name, pct.Value, false, "hid"));
+            }
+            return r;
+        }
+    }
+
     // ------------------------------------------------------------------ Logitech HID++ 2.0
     static class Logitech
     {
@@ -344,7 +397,7 @@ sealed class BatteryService : IDisposable
                 if (t != null) type = t[0];
             }
             // 0 клавиатура, 1 пульт, 2 цифровой блок, 3 мышь, 4 тачпад, 5 трекбол, 8 гарнитура, 9 руль, 10 геймпад…
-            Kind k = type switch { 9 or 10 or 11 => Kind.Pad, 3 or 4 or 5 or -1 => Kind.Mouse, _ => (Kind)(-1) };
+            Kind k = type switch { 0 or 2 => Kind.Keyboard, 9 or 10 or 11 => Kind.Pad, 3 or 4 or 5 or -1 => Kind.Mouse, _ => (Kind)(-1) };
             if ((int)k == -1) return null;
             return new Item(k, name, pct, chg);
         }
@@ -385,7 +438,9 @@ sealed class BatteryService : IDisposable
     // ------------------------------------------------------------------ HID
     static class Hid
     {
-        public sealed record Dev(string Path, ushort Vid, ushort Pid, ushort UsagePage, ushort Usage, int InLen, int OutLen, string Product);
+        public sealed record Dev(string Path, ushort Vid, ushort Pid, ushort UsagePage, ushort Usage, int InLen, int OutLen, string Product, int FeatLen = 0, BattCap[]? Batt = null);
+        /// Где в отчётах устройства лежит стандартный «уровень заряда» (страница 0x06, usage 0x20).
+        public sealed record BattCap(int Type, byte ReportId, ushort Link, int Min, int Max);
 
         [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
         [DllImport("hid.dll")] static extern bool HidD_GetAttributes(SafeFileHandle h, ref HIDD_ATTRIBUTES a);
@@ -403,6 +458,63 @@ sealed class BatteryService : IDisposable
         }
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+
+        [DllImport("hid.dll")] static extern int HidP_GetValueCaps(int type, byte[] caps, ref ushort len, IntPtr pp);
+        [DllImport("hid.dll")] static extern int HidP_GetUsageValue(int type, ushort page, ushort link, ushort usage, out uint value, IntPtr pp, byte[] report, uint len);
+        [DllImport("hid.dll")] static extern bool HidD_GetFeature(SafeFileHandle h, byte[] b, int len);
+        [DllImport("hid.dll")] static extern bool HidD_GetInputReport(SafeFileHandle h, byte[] b, int len);
+
+        /// Ищет в описании устройства «Battery Strength» (Generic Device Controls 0x06 / 0x20) во входных и feature-отчётах.
+        static BattCap[] BatteryCaps(IntPtr pp, HIDP_CAPS c)
+        {
+            var res = new List<BattCap>();
+            foreach (var (type, count) in new[] { (0, (int)c.c), (2, (int)c.i) })   // 0 — входные, 2 — feature
+            {
+                if (count == 0) continue;
+                var buf = new byte[72 * count];
+                ushort len = (ushort)count;
+                if (HidP_GetValueCaps(type, buf, ref len, pp) != 0x00110000) continue;
+                for (int k = 0; k < len; k++)
+                {
+                    int o = 72 * k;
+                    ushort page = BitConverter.ToUInt16(buf, o);
+                    byte rid = buf[o + 2];
+                    ushort link = BitConverter.ToUInt16(buf, o + 6);
+                    bool range = buf[o + 12] != 0;
+                    int min = BitConverter.ToInt32(buf, o + 40), max = BitConverter.ToInt32(buf, o + 44);
+                    ushort u0 = BitConverter.ToUInt16(buf, o + 56), u1 = BitConverter.ToUInt16(buf, o + 58);
+                    bool has = page == 0x06 && (range ? u0 <= 0x20 && 0x20 <= u1 : u0 == 0x20);
+                    if (has) res.Add(new BattCap(type, rid, link, min, max));
+                }
+            }
+            return res.ToArray();
+        }
+
+        /// Читает стандартный уровень заряда, если устройство его отдаёт. null — не получилось.
+        public static int? ReadStandardBattery(Dev d)
+        {
+            if (d.Batt == null || d.Batt.Length == 0) return null;
+            using var h = CreateFile(d.Path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (h.IsInvalid) return null;
+            if (!HidD_GetPreparsedData(h, out var pp)) return null;
+            try
+            {
+                foreach (var bc in d.Batt)
+                {
+                    int len = bc.Type == 2 ? d.FeatLen : d.InLen;
+                    if (len <= 0) continue;
+                    var rep = new byte[len]; rep[0] = bc.ReportId;
+                    bool ok = bc.Type == 2 ? HidD_GetFeature(h, rep, len) : HidD_GetInputReport(h, rep, len);
+                    if (!ok) continue;
+                    if (HidP_GetUsageValue(bc.Type, 0x06, bc.Link, 0x20, out uint v, pp, rep, (uint)len) != 0x00110000) continue;
+                    int pct = bc.Max > bc.Min ? (int)Math.Round(((int)v - bc.Min) * 100.0 / (bc.Max - bc.Min)) : (int)v;
+                    if (pct is >= 0 and <= 100) return pct;
+                }
+            }
+            catch { }
+            finally { HidD_FreePreparsedData(pp); }
+            return null;
+        }
 
         static List<Dev>? cache; static DateTime cacheAt;
         public static void ResetCache() => cache = null;
@@ -425,14 +537,16 @@ sealed class BatteryService : IDisposable
                     if (h.IsInvalid) continue;
                     var a = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
                     if (!HidD_GetAttributes(h, ref a)) continue;
-                    if (a.VendorID is not (0x046D or 0x054C or 0x291D or 0x0D8C)) continue;
                     if (!HidD_GetPreparsedData(h, out var pp)) continue;
                     try
                     {
                         if (HidP_GetCaps(pp, out var c) != 0x00110000) continue;
+                        bool vendor = a.VendorID is 0x046D or 0x054C or 0x291D or 0x0D8C;
+                        var batt = BatteryCaps(pp, c);
+                        if (!vendor && batt.Length == 0) continue;           // чужое устройство без стандартного заряда — не нужно
                         var sb = new StringBuilder(128);
                         string prod = HidD_GetProductString(h, sb, 256) ? sb.ToString().Trim() : "";
-                        list.Add(new Dev(path, a.VendorID, a.ProductID, c.UsagePage, c.Usage, c.InputReportByteLength, c.OutputReportByteLength, prod));
+                        list.Add(new Dev(path, a.VendorID, a.ProductID, c.UsagePage, c.Usage, c.InputReportByteLength, c.OutputReportByteLength, prod, c.FeatureReportByteLength, batt));
                     }
                     finally { HidD_FreePreparsedData(pp); }
                 }
