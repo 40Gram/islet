@@ -21,6 +21,8 @@ sealed class ServerTab : TabPage
     readonly Label _lblStatus = new() { AutoSize = true, Padding = new Padding(8, 12, 0, 0), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
     readonly Label _lblInfo = new() { AutoSize = true, MaximumSize = new Size(840, 0), Padding = new Padding(0, 4, 0, 4) };
     readonly Button _btnCopyAddr = new() { Text = "Копировать адрес", AutoSize = true };
+    readonly Button _btnExport = new() { Text = "💾 Сохранить настройки в файл", AutoSize = true };
+    readonly Button _btnImport = new() { Text = "📂 Загрузить настройки из файла", AutoSize = true };
 
     readonly TextBox _txtToken = new() { Width = 360, UseSystemPasswordChar = true, PlaceholderText = "токен от @BotFather" };
     readonly Button _btnSaveToken = new() { Text = "Сохранить", AutoSize = true };
@@ -60,6 +62,8 @@ sealed class ServerTab : TabPage
             "3. BotFather пришлёт токен вида 123456:ABC… — вставьте его сюда и нажмите «Сохранить»\n" +
             "4. Откройте своего бота и отправьте ему команду, которая написана ниже (/start КОД)\n\n" +
             "Готово: управлять сервером сможете только вы (и те, кому дадите код).", "Telegram-бот");
+        _btnExport.Click += (_, _) => Export();
+        _btnImport.Click += (_, _) => Import();
         _btnAddKey.Click += (_, _) => AddKey();
         _btnCopyKey.Click += (_, _) => CopyForFriend();
         _btnDelKey.Click += (_, _) => DelKey();
@@ -92,7 +96,9 @@ sealed class ServerTab : TabPage
         var top = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
         top.Controls.AddRange(new Control[] { Lbl("Порт:"), _numPort, _btnSetup, _btnRemove, _lblStatus });
         var info = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        info.Controls.AddRange(new Control[] { top, _lblInfo, _btnCopyAddr });
+        var row = new FlowLayoutPanel { AutoSize = true };
+        row.Controls.AddRange(new Control[] { _btnCopyAddr, _btnExport, _btnImport });
+        info.Controls.AddRange(new Control[] { top, _lblInfo, row });
         root.Controls.Add(info, 0, 1);
         root.SetColumnSpan(info, 2);
 
@@ -223,6 +229,50 @@ sealed class ServerTab : TabPage
         _lblPair.Text = _cfg.TelegramToken.Length == 0 ? ""
             : _cfg.TelegramOwners.Count > 0 ? $"✔ Бот привязан ({_cfg.TelegramOwners.Count}). Ещё кого-то: /start {_cfg.PairCode}"
             : $"Отправьте своему боту:  /start {_cfg.PairCode}";
+    }
+
+    /// <summary>Save keys, bot token and owners to a file — to move the server to another computer.</summary>
+    void Export()
+    {
+        LoadConfig();
+        using var d = new SaveFileDialog { FileName = "NetBond-сервер.json", Filter = "Настройки NetBond (*.json)|*.json" };
+        if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
+        try
+        {
+            _cfg.Port = (int)_numPort.Value;
+            _cfg.Save(d.FileName);
+            _log("Настройки сервера сохранены: " + d.FileName);
+            MessageBox.Show(FindForm(),
+                "Сохранено. Перенесите файл на другой компьютер (флешка, Telegram «Избранное») и нажмите там «Загрузить настройки из файла».\n\n" +
+                "⚠ В файле ключи друзей и токен бота — не отправляйте его посторонним.\n" +
+                "Не забудьте выключить сервер здесь, прежде чем включать там.", "NetBond");
+        }
+        catch (Exception ex) { MessageBox.Show(FindForm(), "Не удалось сохранить: " + ex.Message, "NetBond"); }
+    }
+
+    void Import()
+    {
+        using var d = new OpenFileDialog { Filter = "Настройки NetBond (*.json)|*.json|Все файлы|*.*" };
+        if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
+        ServerConfig n;
+        try
+        {
+            n = ServerConfig.Load(d.FileName);
+            if (n.Keys.Count == 0 && n.TelegramToken.Length == 0) throw new InvalidDataException("в файле нет ключей");
+        }
+        catch (Exception ex) { MessageBox.Show(FindForm(), "Это не файл настроек NetBond: " + ex.Message, "NetBond"); return; }
+        if (MessageBox.Show(FindForm(),
+                $"Загрузить настройки? Ключей: {n.Keys.Count}, бот: {(n.TelegramToken.Length > 0 ? "есть" : "нет")}, порт: {n.Port}.\n" +
+                "Текущие ключи на этом компьютере будут заменены.", "NetBond", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        int oldPort = _cfg.Port;
+        _cfg = n;
+        SaveConfig();
+        RefreshKeys();
+        _numPort.Value = Math.Clamp(n.Port, 1, 65535);
+        _txtToken.Text = n.TelegramToken;
+        _log($"Настройки загружены: ключей {n.Keys.Count}, порт {n.Port}");
+        if (Running && n.Port != oldPort) _log("Порт изменился — нажмите «Применить настройки заново».");
+        else if (!Running) _log("Теперь нажмите «Сделать этот ПК сервером».");
     }
 
     void RefreshKeys()

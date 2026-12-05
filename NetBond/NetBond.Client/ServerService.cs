@@ -47,6 +47,14 @@ static class ServerService
             },
             Reboot = () => Process.Start(new ProcessStartInfo("shutdown", "/r /t 5 /f") { CreateNoWindow = true, UseShellExecute = false }),
         };
+        host.TurnOff = () =>
+        {
+            // no autostart until switched on again in the app; then quit (exit code 0 = no restart)
+            Run("schtasks", $"/change /tn {TaskName} /disable");
+            host.Dispose();
+            try { File.Delete(StatusPath); } catch { }
+            Environment.Exit(0);
+        };
         host.Start();
         // tell the owners when mains power goes away / comes back
         bool? lastAc = Power().ac;
@@ -83,6 +91,7 @@ static class ServerService
 
             var cfg = File.Exists(ConfigPath) ? ServerConfig.Load(ConfigPath) : new ServerConfig { Upnp = true };
             cfg.Port = port;
+            cfg.Disabled = false;
             cfg.Save(ConfigPath);
 
             Run("netsh", "advfirewall firewall delete rule name=\"NetBond server\"");

@@ -47,6 +47,8 @@ public sealed class ServerHost : IDisposable
     public Func<string?>? PlatformStatus;
     /// <summary>Restart the computer (/reboot).</summary>
     public Action? Reboot;
+    /// <summary>Switch the server off for good (until it is switched on again in the app).</summary>
+    public Action? TurnOff;
     /// <summary>Also print the log somewhere (console).</summary>
     public Action<string>? Echo;
 
@@ -185,8 +187,8 @@ public sealed class ServerHost : IDisposable
     /// <summary>Message to the owners in Telegram.</summary>
     public Task Notify(string text) => NotifyOwners(text);
 
-    const string BStatus = "📊 Статус", BAdd = "➕ Добавить друга", BKeys = "🔑 Ключи", BIp = "🌐 Адрес", BLog = "📜 Журнал", BReboot = "🔄 Перезагрузить";
-    static readonly string[][] Menu = { new[] { BStatus, BAdd }, new[] { BKeys, BIp }, new[] { BLog, BReboot } };
+    const string BStatus = "📊 Статус", BAdd = "➕ Добавить друга", BKeys = "🔑 Ключи", BIp = "🌐 Адрес", BLog = "📜 Журнал", BReboot = "🔄 Перезагрузить", BOff = "⏹ Выключить сервер";
+    static readonly string[][] Menu = { new[] { BStatus, BAdd }, new[] { BKeys, BIp }, new[] { BLog, BReboot }, new[] { BOff } };
     readonly Dictionary<long, string> _waiting = new(); // chat -> what we asked ("add")
 
     async Task NotifyOwners(string text)
@@ -237,6 +239,7 @@ public sealed class ServerHost : IDisposable
             }
             if (text == "addask") { _waiting[chat] = "add"; return new BotReply { Text = "Как зовут друга? Напишите имя:", Menu = null }; }
             if (text == "rebootok") return DoReboot();
+            if (text == "offok") return await DoTurnOff();
             if (text == "cancel") { _waiting.Remove(chat); return "Отменено"; }
             return null;
         }
@@ -246,7 +249,7 @@ public sealed class ServerHost : IDisposable
             return await AddKey(chat, text);
 
         switch (text == BStatus ? "/status" : text == BAdd ? "/addask" : text == BKeys ? "/keys" : text == BIp ? "/ip"
-               : text == BLog ? "/log" : text == BReboot ? "/reboot" : cmd)
+               : text == BLog ? "/log" : text == BReboot ? "/reboot" : text == BOff ? "/off" : cmd)
         {
             case "/status":
             {
@@ -292,9 +295,29 @@ public sealed class ServerHost : IDisposable
                     Text = "Перезагрузить компьютер-сервер? Через 1–2 минуты он включится сам и напишет сюда.",
                     Inline = new() { new() { ("🔄 Да, перезагрузить", "rebootok"), ("Отмена", "cancel") } },
                 };
+            case "/off":
+                if (TurnOff == null) return "Выключение через бота здесь недоступно";
+                return new BotReply
+                {
+                    Text = "Выключить сервер на этом компьютере?\n\nОн перестанет работать и не включится сам после перезагрузки. " +
+                           "Бот освободится — его можно сразу включить на другом компьютере. " +
+                           "Снова включить этот: в NetBond на нём, вкладка «Сервер» → «Сделать этот ПК сервером».",
+                    Inline = new() { new() { ("⏹ Да, выключить", "offok"), ("Отмена", "cancel") } },
+                };
             default:
                 return Help();
         }
+    }
+
+    async Task<BotReply?> DoTurnOff()
+    {
+        if (TurnOff == null) return "Выключение через бота здесь недоступно";
+        Log("Telegram: сервер выключен");
+        _cfg.Disabled = true;
+        SaveConfig();
+        await NotifyOwners($"⏹ Сервер выключен ({Environment.MachineName}). Бот свободен для другого компьютера.");
+        _ = Task.Run(async () => { await Task.Delay(1500); TurnOff(); });
+        return null;
     }
 
     async Task<BotReply> AddKey(long chat, string name)

@@ -41,19 +41,32 @@ switch (cmd)
         cfg.Save(cfgPath);
         Console.WriteLine("Токен сохранён (сервер подхватит его сам). Код для бота смотрите в журнале сервера.");
         return 0;
+    case "enable":
+        cfg.Disabled = false;
+        cfg.Save(cfgPath);
+        Console.WriteLine("Сервер снова включён. Запустите его: sudo systemctl restart netbond");
+        return 0;
     case "keys":
         foreach (var k in cfg.Keys) Console.WriteLine($"{k.Name,-20} {k.Key}");
         return 0;
     case "help" or "--help" or "-h":
-        Console.WriteLine("netbond-server [add-key NAME | remove-key NAME | keys | set-telegram TOKEN] [--port N]   (настройки: " + cfgPath + ")");
+        Console.WriteLine("netbond-server [add-key NAME | remove-key NAME | keys | set-telegram TOKEN | enable] [--port N]   (настройки: " + cfgPath + ")");
         return 0;
 }
 
 for (int i = 0; i < args.Length - 1; i++)
     if (args[i] == "--port") { cfg.Port = int.Parse(args[i + 1]); cfg.Save(cfgPath); }
 
+if (cfg.Disabled)
+{
+    Console.WriteLine("Сервер выключен через Telegram. Включить: netbond-server enable");
+    return 0;
+}
+
 bool firstRun = cfg.Keys.Count == 0;
 using var host = new ServerHost(cfgPath, null) { Echo = Console.WriteLine };
+var quit = new TaskCompletionSource();
+host.TurnOff = () => quit.TrySetResult(); // exit code 0: systemd (Restart=on-failure) leaves it off
 if (firstRun)
 {
     Console.WriteLine("Создан первый ключ доступа (сохранён в " + cfgPath + "):");
@@ -64,7 +77,6 @@ if (firstRun)
 if (host.Config.TelegramToken.Length > 0)
     Console.WriteLine($"Telegram: чтобы управлять сервером, отправьте боту  /start {host.Config.PairCode}");
 host.Start();
-var quit = new TaskCompletionSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; quit.TrySetResult(); };
 AppDomain.CurrentDomain.ProcessExit += (_, _) => quit.TrySetResult();
 await quit.Task;

@@ -24,6 +24,8 @@ public sealed class ServerConfig
     public List<long> TelegramOwners { get; set; } = new();
     /// <summary>Send "/start CODE" to the bot to become an owner.</summary>
     public string PairCode { get; set; } = "";
+    /// <summary>Linux server: switched off from Telegram ("netbond-server enable" to switch on).</summary>
+    public bool Disabled { get; set; }
 
     static readonly JsonSerializerOptions J = new() { WriteIndented = true };
 

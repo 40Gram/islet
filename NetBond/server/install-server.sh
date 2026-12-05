@@ -29,7 +29,7 @@ User=netbond
 Environment=NETBOND_CONFIG=$DIR/netbond-server.json
 Environment=DOTNET_GCHeapHardLimit=0x20000000
 ExecStart=$DIR/netbond-server
-Restart=always
+Restart=on-failure
 RestartSec=2
 LimitNOFILE=65535
 NoNewPrivileges=true
