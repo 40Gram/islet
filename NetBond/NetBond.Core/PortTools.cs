@@ -66,6 +66,20 @@ public static class PortTools
         }
     }
 
+    /// <summary>Asks the router to stop forwarding TCP <paramref name="port"/> (when the server is switched off).</summary>
+    public static async Task<bool> RemoveForwardAsync(int port)
+    {
+        var gw = await DiscoverAsync();
+        if (gw == null) return false;
+        try
+        {
+            await Soap(gw.Value.controlUrl, gw.Value.serviceType, "DeletePortMapping",
+                $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol>");
+            return true;
+        }
+        catch { return false; }
+    }
+
     static async Task<(string controlUrl, string serviceType, string localIp)?> DiscoverAsync()
     {
         using var udp = new UdpClient(AddressFamily.InterNetwork);

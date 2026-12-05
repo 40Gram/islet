@@ -17,6 +17,70 @@ static class ServerService
     public static string ConfigPath => Path.Combine(Dir, "server.json");
     public static string StatusPath => Path.Combine(Dir, "status.json");
     public static string SetupLog => Path.Combine(Dir, "setup.log");
+    /// <summary>How the computer was set up before it became a server — put back when the server is switched off.</summary>
+    static string BackupPath => Path.Combine(Dir, "before-server.json");
+
+    sealed class Backup
+    {
+        public Dictionary<string, uint> Power { get; set; } = new();
+        public bool AsusBattery { get; set; }
+        public List<int> Ports { get; set; } = new();
+    }
+
+    // power settings the server changes: (subgroup, setting)
+    static readonly (string sub, string name)[] PowerSettings =
+    {
+        ("SUB_SLEEP", "STANDBYIDLE"), ("SUB_SLEEP", "HIBERNATEIDLE"), ("SUB_VIDEO", "VIDEOIDLE"),
+        ("SUB_BUTTONS", "LIDACTION"), ("SUB_SLEEP", "HYBRIDSLEEP"),
+    };
+
+    static Backup? LoadBackup()
+    {
+        try { return File.Exists(BackupPath) ? System.Text.Json.JsonSerializer.Deserialize<Backup>(File.ReadAllText(BackupPath)) : null; }
+        catch { return null; }
+    }
+    static void SaveBackup(Backup b) => File.WriteAllText(BackupPath, System.Text.Json.JsonSerializer.Serialize(b));
+
+    /// <summary>Current "plugged in" value of a power setting. powercfg prints the AC and then the DC value last.</summary>
+    static uint? QueryAc(string sub, string name)
+    {
+        var o = RunOut("powercfg", $"/query SCHEME_CURRENT {sub} {name}");
+        var m = System.Text.RegularExpressions.Regex.Matches(o, @"0x([0-9a-fA-F]{8})");
+        return m.Count >= 2 ? Convert.ToUInt32(m[^2].Groups[1].Value, 16) : null;
+    }
+
+    /// <summary>Puts the computer back the way it was before it became a server.</summary>
+    static void UndoSystemChanges(StringBuilder log)
+    {
+        Run("netsh", "advfirewall firewall delete rule name=\"NetBond server\"");
+        log.AppendLine("✔ Брандмауэр: порты NetBond закрыты");
+        var b = LoadBackup();
+        if (b == null) return;
+        if (b.Power.Count > 0)
+        {
+            foreach (var (key, v) in b.Power)
+            {
+                var parts = key.Split(' ');
+                Run("powercfg", $"/setacvalueindex SCHEME_CURRENT {parts[0]} {parts[1]} {v}");
+            }
+            Run("powercfg", "/setactive SCHEME_CURRENT");
+            log.AppendLine("✔ Питание: сон, экран и крышка — как было до сервера");
+        }
+        if (b.AsusBattery)
+        {
+            int r = Run("powershell", "-NoProfile -Command \"$o=Get-CimInstance -Namespace root/wmi -ClassName AsusAtkWmi_WMNB -ErrorAction Stop; " +
+                                      "Invoke-CimMethod -InputObject $o -MethodName DEVS -Arguments @{Device_ID=[uint32]0x00120057; Control_status=[uint32]100} -ErrorAction Stop | Out-Null\"");
+            log.AppendLine(r == 0 ? "✔ Батарея: снова заряжается до 100%" : "⚠ Батарея: верните зарядку до 100% в MyASUS");
+        }
+        if (b.Ports.Count > 0)
+        {
+            bool ok = true;
+            foreach (var port in b.Ports)
+                try { var t = PortTools.RemoveForwardAsync(port); ok &= t.Wait(10_000) && t.Result; } catch { ok = false; }
+            log.AppendLine(ok ? "✔ Роутер: проброс портов убран" : "ℹ Роутер: проброс портов убрать не получилось (не страшно)");
+        }
+        try { File.Delete(BackupPath); } catch { }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct PowerStatus { public byte AC, Flag, Percent, Reserved; public int Life, Full; }
@@ -52,6 +116,7 @@ static class ServerService
             // no autostart until switched on again in the app; then quit (exit code 0 = no restart)
             Run("schtasks", $"/change /tn {TaskName} /disable");
             host.Dispose();
+            try { var log = new StringBuilder(); UndoSystemChanges(log); File.WriteAllText(SetupLog, log.ToString()); } catch { }
             try { File.Delete(StatusPath); } catch { }
             Environment.Exit(0);
         };
@@ -99,6 +164,17 @@ static class ServerService
             Run("netsh", $"advfirewall firewall add rule name=\"NetBond server\" dir=in action=allow program=\"{ExePath}\" profile=any");
             L(fw ? $"✔ Брандмауэр: порты {port} (NetBond) и {cfg.CloudPortOrDefault} (облако) открыты" : "✖ Брандмауэр: не удалось открыть порт");
 
+            // remember how things were (only the first time: "apply again" must not overwrite the original)
+            var backup = LoadBackup();
+            if (backup == null)
+            {
+                backup = new Backup();
+                foreach (var (sub, name) in PowerSettings)
+                    if (QueryAc(sub, name) is uint v) backup.Power[$"{sub} {name}"] = v;
+            }
+            backup.Ports = new List<int> { port, cfg.CloudPortOrDefault };
+            SaveBackup(backup);
+
             // power: on mains never sleep/hibernate, lid does nothing, screen off after 1 min
             int p = 0;
             p |= Run("powercfg", "/change standby-timeout-ac 0");
@@ -110,7 +186,9 @@ static class ServerService
             L(p == 0 ? "✔ Питание: от сети не засыпает, закрытие крышки ничего не делает, экран гаснет через 1 мин"
                      : "⚠ Питание: часть настроек не применилась");
 
-            L(BatteryLimit());
+            var bat = BatteryLimit();
+            L(bat);
+            if (bat.Contains("(ASUS)") && bat.StartsWith("✔")) { backup.AsusBattery = true; SaveBackup(backup); }
 
             var xml = Path.Combine(Dir, "task.xml");
             File.WriteAllText(xml, TaskXml(), Encoding.Unicode);
@@ -138,9 +216,9 @@ static class ServerService
         var log = new StringBuilder();
         StopRunning();
         Run("schtasks", $"/delete /tn {TaskName} /f");
-        Run("netsh", "advfirewall firewall delete rule name=\"NetBond server\"");
         try { File.Delete(StatusPath); } catch { }
         log.AppendLine("✔ Автономный сервер выключен и убран из автозапуска (ключи сохранены)");
+        UndoSystemChanges(log);
         try { File.WriteAllText(SetupLog, log.ToString()); } catch { }
         return 0;
     }
@@ -161,6 +239,19 @@ static class ServerService
             }
             catch { }
         }
+    }
+
+    static string RunOut(string exe, string args)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, args)
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            var o = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(30_000);
+            return o;
+        }
+        catch { return ""; }
     }
 
     static int Run(string exe, string args)

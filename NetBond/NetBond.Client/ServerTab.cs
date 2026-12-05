@@ -55,7 +55,7 @@ sealed class ServerTab : TabPage
         _btnSetup.Click += async (_, _) => await RunElevated($"--setup-server {(int)_numPort.Value} \"{Environment.UserDomainName}\\{Environment.UserName}\"");
         _btnRemove.Click += async (_, _) =>
         {
-            if (MessageBox.Show(FindForm(), "Выключить сервер и убрать его из автозапуска? Ключи сохранятся.", "NetBond", MessageBoxButtons.YesNo) == DialogResult.Yes)
+            if (MessageBox.Show(FindForm(), "Выключить сервер?\n\nОн уберётся из автозапуска, а сон, крышка, зарядка батареи, брандмауэр и проброс портов вернутся как были до сервера. Ключи и бот сохранятся.", "NetBond", MessageBoxButtons.YesNo) == DialogResult.Yes)
                 await RunElevated("--remove-server");
         };
         _btnCopyAddr.Click += (_, _) => { if (_status?.PublicIp != null) Clipboard.SetText($"{_status.PublicIp}:{_status.Port}"); };
