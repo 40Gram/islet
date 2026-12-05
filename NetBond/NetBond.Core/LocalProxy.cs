@@ -80,9 +80,26 @@ public sealed class LocalProxy : IDisposable
         try { return await _connector.ConnectAsync(host, port, ct); }
         catch (Exception ex)
         {
-            _log($"{host}:{port} — {ex.Message}");
+            LogError(host, port, ex.Message);
             return null;
         }
+    }
+
+    // the same error for many connections (a program retrying, a phone unplugged) is logged once
+    // every 15 s with a count, not hundreds of times
+    readonly Dictionary<string, (long last, int skipped)> _errors = new();
+    void LogError(string host, int port, string msg)
+    {
+        long now = Environment.TickCount64;
+        int skipped;
+        lock (_errors)
+        {
+            if (_errors.TryGetValue(msg, out var e) && now - e.last < 15_000) { _errors[msg] = (e.last, e.skipped + 1); return; }
+            skipped = e.skipped;
+            _errors[msg] = (now, 0);
+        }
+        string hint = msg == "нет выбранных подключений" ? " (отметьте галочкой телефон или Wi-Fi в списке)" : "";
+        _log($"Не удалось открыть {host}:{port} — {msg}{hint}" + (skipped > 0 ? $" (и ещё {skipped} таких же ошибок)" : ""));
     }
 
     async Task<IRemote?> Socks5(HeadReader r, SocketRemote c, CancellationToken ct)

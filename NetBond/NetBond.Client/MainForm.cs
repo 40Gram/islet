@@ -10,9 +10,9 @@ sealed class MainForm : Form
 
     readonly RadioButton _rbBalance = new() { Text = "Без сервера — соединения распределяются по телефонам (просто подключите и нажмите «Запустить»)", AutoSize = true };
     readonly RadioButton _rbServer = new() { Text = "Через свой сервер (VPS) — настоящее сложение скорости, даже для одного файла или видео", AutoSize = true };
-    readonly TextBox _txtServer = new() { Width = 200, PlaceholderText = "IP или адрес сервера" };
-    readonly NumericUpDown _numServerPort = new() { Minimum = 1, Maximum = 65535, Width = 70 };
-    readonly TextBox _txtKey = new() { Width = 250, UseSystemPasswordChar = true, PlaceholderText = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" };
+    readonly TextBox _txtServer = new() { Width = 220, PlaceholderText = "IP или адрес сервера" };
+    readonly NumericUpDown _numServerPort = new() { Minimum = 1, Maximum = 65535, Width = 85 };
+    readonly TextBox _txtKey = new() { Width = 300, UseSystemPasswordChar = true, PlaceholderText = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" };
     readonly CheckBox _chkShowKey = new() { Text = "показать", AutoSize = true };
     readonly FlowLayoutPanel _serverRow = new() { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
 
@@ -24,13 +24,13 @@ sealed class MainForm : Form
     readonly CheckBox _chkAuto = new() { Text = "Сразу использовать любой подключённый телефон", AutoSize = true };
     readonly Button _btnRefresh = new() { Text = "Обновить список", AutoSize = true };
 
-    readonly NumericUpDown _numProxy = new() { Minimum = 1024, Maximum = 65535, Width = 70 };
-    readonly NumericUpDown _numLinks = new() { Minimum = 1, Maximum = 8, Width = 45 };
+    readonly NumericUpDown _numProxy = new() { Minimum = 1024, Maximum = 65535, Width = 85 };
+    readonly NumericUpDown _numLinks = new() { Minimum = 1, Maximum = 8, Width = 55 };
     readonly CheckBox _chkSys = new() { Text = "Включить как системный прокси Windows (браузеры и большинство программ)", AutoSize = true };
     readonly CheckBox _chkLan = new() { Text = "Раздавать другим устройствам в сети", AutoSize = true };
 
-    readonly Button _btnStart = new() { Text = "▶  Запустить", Height = 42, Width = 170, Font = new Font("Segoe UI", 11f, FontStyle.Bold) };
-    readonly Button _btnTest = new() { Text = "Тест скорости", Height = 42, Width = 130, Enabled = false };
+    readonly Button _btnStart = new() { Text = "▶  Запустить", AutoSize = true, MinimumSize = new Size(170, 0), Padding = new Padding(10, 6, 10, 6), Font = new Font("Segoe UI", 11f, FontStyle.Bold) };
+    readonly Button _btnTest = new() { Text = "Тест скорости", AutoSize = true, Padding = new Padding(10, 9, 10, 9), Enabled = false };
     readonly Label _lblTotal = new() { AutoSize = true, Font = new Font("Segoe UI", 12f, FontStyle.Bold), Padding = new Padding(10, 10, 0, 0) };
     readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BackColor = SystemColors.Window };
 
@@ -55,6 +55,14 @@ sealed class MainForm : Form
         _engine.Log += s => BeginInvokeSafe(() => AddLog(s));
         _serverTab = new ServerTab(s => BeginInvokeSafe(() => AddLog(s)));
         BuildLayout();
+        Dpi.FillLastColumn(_lv);
+        Dpi.Apply(this, DeviceDpi / 96f);
+        // the window in real pixels, but never bigger than the screen
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        float k = DeviceDpi / 96f;
+        ClientSize = new Size(Math.Min((int)(900 * k), wa.Width * 95 / 100), Math.Min((int)(760 * k), wa.Height * 92 / 100));
+        MinimumSize = new Size(Math.Min(MinimumSize.Width, wa.Width), Math.Min(MinimumSize.Height, wa.Height));
+        DpiChanged += (_, e) => Dpi.Apply(this, (float)e.DeviceDpiNew / e.DeviceDpiOld);
         LoadOptions();
 
         _rbBalance.CheckedChanged += (_, _) => UpdateModeUi();
@@ -120,8 +128,8 @@ sealed class MainForm : Form
         _lv.Columns.Add("Подключение", 230);
         _lv.Columns.Add("Тип", 110);
         _lv.Columns.Add("IP", 115);
-        _lv.Columns.Add("↓ Мбит/с", 80, HorizontalAlignment.Right);
-        _lv.Columns.Add("↑ Мбит/с", 80, HorizontalAlignment.Right);
+        _lv.Columns.Add("↓ Мбит/с", 90, HorizontalAlignment.Right);
+        _lv.Columns.Add("↑ Мбит/с", 90, HorizontalAlignment.Right);
         _lv.Columns.Add("Состояние", 200);
         var ifBottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
         ifBottom.Controls.Add(_chkAuto);

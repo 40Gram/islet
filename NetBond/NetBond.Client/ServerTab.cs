@@ -15,9 +15,9 @@ sealed class ServerTab : TabPage
     ServerStatus? _status;
     string? _lastLogLine;
 
-    readonly NumericUpDown _numPort = new() { Minimum = 1, Maximum = 65535, Width = 75 };
-    readonly Button _btnSetup = new() { Text = "⚡ Сделать этот ПК сервером", Height = 42, Width = 270, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
-    readonly Button _btnRemove = new() { Text = "Выключить сервер", Height = 42, AutoSize = true };
+    readonly NumericUpDown _numPort = new() { Minimum = 1, Maximum = 65535, Width = 90 };
+    readonly Button _btnSetup = new() { Text = "⚡ Сделать этот ПК сервером", AutoSize = true, Padding = new Padding(10, 6, 10, 6), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+    readonly Button _btnRemove = new() { Text = "Выключить сервер", AutoSize = true, Padding = new Padding(8, 6, 8, 6) };
     readonly Label _lblStatus = new() { AutoSize = true, Padding = new Padding(8, 12, 0, 0), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
     readonly Label _lblInfo = new() { AutoSize = true, MaximumSize = new Size(840, 0), Padding = new Padding(0, 4, 0, 4) };
     readonly Button _btnCopyAddr = new() { Text = "Копировать адрес", AutoSize = true };
@@ -138,9 +138,11 @@ sealed class ServerTab : TabPage
 
         var gCl = new GroupBox { Text = "Кто подключён", Dock = DockStyle.Fill, Padding = new Padding(6) };
         _lvClients.Columns.Add("Кто", 120);
-        _lvClients.Columns.Add("Каналов", 70);
-        _lvClients.Columns.Add("Соединений", 90);
+        _lvClients.Columns.Add("Каналов", 80);
+        _lvClients.Columns.Add("Соединений", 110);
         gCl.Controls.Add(_lvClients);
+        Dpi.FillLastColumn(_lvKeys);
+        Dpi.FillLastColumn(_lvClients);
         root.Controls.Add(gCl, 1, 3);
     }
 
@@ -340,11 +342,14 @@ sealed class ServerTab : TabPage
 
     string? Prompt(string text)
     {
-        using var f = new Form { Text = "NetBond", Width = 380, Height = 150, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font };
-        var l = new Label { Text = text, Left = 10, Top = 10, AutoSize = true };
-        var t = new TextBox { Left = 10, Top = 35, Width = 340 };
-        var ok = new Button { Text = "OK", Left = 270, Top = 68, Width = 80, DialogResult = DialogResult.OK };
-        f.Controls.AddRange(new Control[] { l, t, ok });
+        using var f = new Form { Text = "NetBond", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font };
+        var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Padding = new Padding(10), WrapContents = false };
+        var l = new Label { Text = text, AutoSize = true };
+        var t = new TextBox { Width = 340 };
+        var ok = new Button { Text = "OK", AutoSize = true, Padding = new Padding(16, 2, 16, 2), DialogResult = DialogResult.OK, Anchor = AnchorStyles.Right };
+        flow.Controls.AddRange(new Control[] { l, t, ok });
+        f.Controls.Add(flow);
+        Dpi.Apply(f, f.DeviceDpi / 96f);
         f.AcceptButton = ok;
         return f.ShowDialog(FindForm()) == DialogResult.OK ? t.Text : null;
     }
