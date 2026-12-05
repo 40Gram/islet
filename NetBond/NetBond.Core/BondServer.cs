@@ -16,6 +16,14 @@ public sealed class ServerConfig
     /// <summary>Allow clients to reach the server's own local network (off: safer).</summary>
     public bool AllowPrivateTargets { get; set; }
     public List<KeyEntry> Keys { get; set; } = new();
+    /// <summary>Ask the router to forward the port (UPnP), refreshed every 20 minutes.</summary>
+    public bool Upnp { get; set; }
+    /// <summary>Token from @BotFather; empty = no bot.</summary>
+    public string TelegramToken { get; set; } = "";
+    /// <summary>Chats allowed to control the server.</summary>
+    public List<long> TelegramOwners { get; set; } = new();
+    /// <summary>Send "/start CODE" to the bot to become an owner.</summary>
+    public string PairCode { get; set; } = "";
 
     static readonly JsonSerializerOptions J = new() { WriteIndented = true };
 

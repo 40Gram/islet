@@ -53,7 +53,7 @@ sealed class MainForm : Form
 
         _engine = new ClientEngine(_o);
         _engine.Log += s => BeginInvokeSafe(() => AddLog(s));
-        _serverTab = new ServerTab(_o, s => BeginInvokeSafe(() => AddLog(s)));
+        _serverTab = new ServerTab(s => BeginInvokeSafe(() => AddLog(s)));
         BuildLayout();
         LoadOptions();
 
@@ -79,7 +79,6 @@ sealed class MainForm : Form
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) { Hide(); _tray.ShowBalloonTip(1500, "NetBond", _engine.Running ? "Работает в фоне" : "Свёрнут в трей", ToolTipIcon.Info); } };
 
         RefreshList(true);
-        Shown += (_, _) => _serverTab.AutoStartIfNeeded();
         AddLog("Подключите телефоны кабелем USB и включите на них «USB-модем» (Android: Настройки → Точка доступа → USB-модем; iPhone: Режим модема + iTunes).");
     }
 
@@ -347,7 +346,6 @@ sealed class MainForm : Form
             // started with Windows: live in the tray, but still create the window so timers run
             _startHidden = false;
             if (!IsHandleCreated) CreateHandle();
-            _serverTab.AutoStartIfNeeded();
             value = false;
         }
         base.SetVisibleCore(value);
@@ -355,15 +353,6 @@ sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (_serverTab.Running && e.CloseReason == CloseReason.UserClosing &&
-            MessageBox.Show(this, "Сервер работает. Выключить его и выйти?\n\n«Нет» — свернуть в трей, сервер продолжит работать.",
-                "NetBond", MessageBoxButtons.YesNo) != DialogResult.Yes)
-        {
-            e.Cancel = true;
-            Hide();
-            return;
-        }
-        _serverTab.StopServer();
         SaveOptions();
         _testCts?.Cancel();
         _engine.Stop();

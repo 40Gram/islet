@@ -24,7 +24,7 @@ switch (cmd)
         var k = cfg.AddKey(name);
         cfg.Save(cfgPath);
         Console.WriteLine($"Ключ для «{name}»: {k.Key}");
-        Console.WriteLine("Перезапустите сервер, чтобы он начал действовать (systemctl restart netbond).");
+        Console.WriteLine("Работающий сервер подхватит его сам через пару секунд.");
         return 0;
     }
     case "remove-key":
@@ -32,32 +32,38 @@ switch (cmd)
         if (args.Length < 2) { Console.WriteLine("Укажите имя: remove-key NAME"); return 1; }
         int n = cfg.Keys.RemoveAll(k => k.Name == args[1]);
         cfg.Save(cfgPath);
-        Console.WriteLine(n > 0 ? $"Ключ «{args[1]}» удалён. Перезапустите сервер." : "Такого ключа нет");
+        Console.WriteLine(n > 0 ? $"Ключ «{args[1]}» удалён (сервер применит сам)." : "Такого ключа нет");
         return 0;
     }
+    case "set-telegram":
+        if (args.Length < 2) { Console.WriteLine("set-telegram ТОКЕН_ОТ_BOTFATHER"); return 1; }
+        cfg.TelegramToken = args[1];
+        cfg.Save(cfgPath);
+        Console.WriteLine("Токен сохранён (сервер подхватит его сам). Код для бота смотрите в журнале сервера.");
+        return 0;
     case "keys":
         foreach (var k in cfg.Keys) Console.WriteLine($"{k.Name,-20} {k.Key}");
         return 0;
     case "help" or "--help" or "-h":
-        Console.WriteLine("netbond-server [add-key NAME | remove-key NAME | keys] [--port N]   (настройки: " + cfgPath + ")");
+        Console.WriteLine("netbond-server [add-key NAME | remove-key NAME | keys | set-telegram TOKEN] [--port N]   (настройки: " + cfgPath + ")");
         return 0;
 }
 
 for (int i = 0; i < args.Length - 1; i++)
-    if (args[i] == "--port") cfg.Port = int.Parse(args[i + 1]);
+    if (args[i] == "--port") { cfg.Port = int.Parse(args[i + 1]); cfg.Save(cfgPath); }
 
-if (cfg.Keys.Count == 0)
+bool firstRun = cfg.Keys.Count == 0;
+using var host = new ServerHost(cfgPath, null) { Echo = Console.WriteLine };
+if (firstRun)
 {
-    cfg.AddKey("me");
-    cfg.Save(cfgPath);
     Console.WriteLine("Создан первый ключ доступа (сохранён в " + cfgPath + "):");
     Console.WriteLine();
-    Console.WriteLine("    " + cfg.Keys[0].Key);
+    Console.WriteLine("    " + host.Config.Keys[0].Key);
     Console.WriteLine();
 }
-
-using var server = new BondServer(cfg, s => Console.WriteLine($"{DateTime.Now:HH:mm:ss} {s}"));
-server.Start();
+if (host.Config.TelegramToken.Length > 0)
+    Console.WriteLine($"Telegram: чтобы управлять сервером, отправьте боту  /start {host.Config.PairCode}");
+host.Start();
 var quit = new TaskCompletionSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; quit.TrySetResult(); };
 AppDomain.CurrentDomain.ProcessExit += (_, _) => quit.TrySetResult();

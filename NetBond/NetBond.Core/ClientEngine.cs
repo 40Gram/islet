@@ -20,8 +20,6 @@ public sealed class ClientOptions
     public HashSet<string> Included { get; set; } = new();
     /// <summary>Phones unticked by hand (not used even with AutoPhones).</summary>
     public HashSet<string> Excluded { get; set; } = new();
-    /// <summary>Windows app: switch the "this PC is the server" mode on at start-up.</summary>
-    public bool ServerAutoStart { get; set; }
 }
 
 /// <summary>Runs the local proxy and the chosen mode. Shared by the Windows app and the console client.</summary>

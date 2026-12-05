@@ -1,219 +1,228 @@
+using System.Diagnostics;
+using System.Text.Json;
+
 namespace NetBond.Client;
 
 /// <summary>
-/// "This computer is the server" tab: turns an always-on PC/laptop with wired internet into the
-/// NetBond server, so you don't need to rent a VPS.
+/// "This PC is the server" tab. One button installs the autonomous server (runs at boot without
+/// login, never sleeps, port opened, router forwarded); keys and the Telegram bot are managed here
+/// or from Telegram. The tab itself only edits the config file and shows the server's status file.
 /// </summary>
 sealed class ServerTab : TabPage
 {
-    static string ConfigPath => Path.Combine(AppSettings.Dir, "server.json");
-
-    readonly ClientOptions _o;
     readonly Action<string> _log;
-    readonly ServerConfig _cfg;
-    BondServer? _server;
-    string? _publicIp;
-    long _lastBytes, _lastT = Environment.TickCount64;
+    ServerConfig _cfg = new();
+    ServerStatus? _status;
+    string? _lastLogLine;
 
     readonly NumericUpDown _numPort = new() { Minimum = 1, Maximum = 65535, Width = 75 };
-    readonly Button _btnRun = new() { Text = "▶  Включить сервер", Height = 40, Width = 190, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
-    readonly Label _lblStatus = new() { AutoSize = true, Padding = new Padding(8, 12, 0, 0), Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
-    readonly Label _lblAddr = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+    readonly Button _btnSetup = new() { Text = "⚡ Сделать этот ПК сервером", Height = 42, Width = 270, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+    readonly Button _btnRemove = new() { Text = "Выключить сервер", Height = 42, AutoSize = true };
+    readonly Label _lblStatus = new() { AutoSize = true, Padding = new Padding(8, 12, 0, 0), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+    readonly Label _lblInfo = new() { AutoSize = true, MaximumSize = new Size(840, 0), Padding = new Padding(0, 4, 0, 4) };
     readonly Button _btnCopyAddr = new() { Text = "Копировать адрес", AutoSize = true };
-    readonly CheckBox _chkAuto = new() { Text = "Включать сервер сразу при запуске программы", AutoSize = true };
-    readonly CheckBox _chkWin = new() { Text = "Запускать NetBond вместе с Windows (в трее)", AutoSize = true };
-    readonly Button _btnFirewall = new() { Text = "Открыть порт в брандмауэре", AutoSize = true };
-    readonly Button _btnUpnp = new() { Text = "Пробросить порт на роутере", AutoSize = true };
-    readonly Button _btnPower = new() { Text = "Не засыпать (питание от сети)", AutoSize = true };
-    readonly Button _btnCheck = new() { Text = "Проверить IP", AutoSize = true };
+
+    readonly TextBox _txtToken = new() { Width = 360, UseSystemPasswordChar = true, PlaceholderText = "токен от @BotFather" };
+    readonly Button _btnSaveToken = new() { Text = "Сохранить", AutoSize = true };
+    readonly Label _lblPair = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+    readonly LinkLabel _lnkHowto = new() { Text = "Как создать бота", AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+
     readonly ListView _lvKeys = new() { View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly Button _btnAddKey = new() { Text = "Добавить ключ", AutoSize = true };
+    readonly Button _btnCopyKey = new() { Text = "Копировать для друга", AutoSize = true };
     readonly Button _btnDelKey = new() { Text = "Удалить", AutoSize = true };
-    readonly Button _btnCopyKey = new() { Text = "Копировать ключ", AutoSize = true };
     readonly ListView _lvClients = new() { View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, HeaderStyle = ColumnHeaderStyle.Nonclickable };
-    readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
+    readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
 
-    public bool Running => _server != null;
+    bool Running => _status != null && DateTime.UtcNow - _status.Time < TimeSpan.FromSeconds(15);
+    public bool IsRunning => Running;
 
-    public ServerTab(ClientOptions o, Action<string> log)
+    public ServerTab(Action<string> log)
     {
         Text = "Сервер (этот ПК)";
         Padding = new Padding(8);
-        _o = o;
         _log = log;
-        try { _cfg = ServerConfig.Load(ConfigPath); }
-        catch { _cfg = new ServerConfig(); }
-        if (_cfg.Keys.Count == 0) { _cfg.AddKey("me"); Save(); }
         BuildLayout();
-
+        LoadConfig();
         _numPort.Value = Math.Clamp(_cfg.Port, 1, 65535);
-        _chkAuto.Checked = _o.ServerAutoStart;
-        try { _chkWin.Checked = WinTools.StartWithWindows; } catch { }
-        RefreshKeys();
-        UpdateUi();
+        _txtToken.Text = _cfg.TelegramToken;
 
-        _btnRun.Click += (_, _) => Toggle();
-        _chkAuto.CheckedChanged += (_, _) => { _o.ServerAutoStart = _chkAuto.Checked; AppSettings.Save(_o); };
-        _chkWin.CheckedChanged += (_, _) => { try { WinTools.StartWithWindows = _chkWin.Checked; } catch (Exception ex) { _log(ex.Message); } };
-        _btnFirewall.Click += (_, _) =>
-            _log(WinTools.OpenFirewall((int)_numPort.Value) ? $"Брандмауэр: порт {_numPort.Value} открыт" : "Брандмауэр: не удалось (нужны права администратора)");
-        _btnPower.Click += (_, _) =>
-            _log(WinTools.SetServerPower() ? "Питание: от сети компьютер не засыпает, закрытие крышки ничего не делает" : "Питание: не удалось изменить настройки");
-        _btnUpnp.Click += async (_, _) => await Upnp();
-        _btnCheck.Click += async (_, _) => await CheckIp();
-        _btnCopyAddr.Click += (_, _) => { if (_publicIp != null) Clipboard.SetText($"{_publicIp}:{_numPort.Value}"); };
+        _btnSetup.Click += async (_, _) => await RunElevated($"--setup-server {(int)_numPort.Value} \"{Environment.UserDomainName}\\{Environment.UserName}\"");
+        _btnRemove.Click += async (_, _) =>
+        {
+            if (MessageBox.Show(FindForm(), "Выключить сервер и убрать его из автозапуска? Ключи сохранятся.", "NetBond", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                await RunElevated("--remove-server");
+        };
+        _btnCopyAddr.Click += (_, _) => { if (_status?.PublicIp != null) Clipboard.SetText($"{_status.PublicIp}:{_status.Port}"); };
+        _btnSaveToken.Click += (_, _) => { LoadConfig(); _cfg.TelegramToken = _txtToken.Text.Trim(); SaveConfig(); _log("Токен бота сохранён"); };
+        _lnkHowto.Click += (_, _) => MessageBox.Show(FindForm(),
+            "1. В Telegram откройте @BotFather и отправьте /newbot\n2. Придумайте имя и адрес бота (…bot)\n" +
+            "3. BotFather пришлёт токен вида 123456:ABC… — вставьте его сюда и нажмите «Сохранить»\n" +
+            "4. Откройте своего бота и отправьте ему команду, которая написана ниже (/start КОД)\n\n" +
+            "Готово: управлять сервером сможете только вы (и те, кому дадите код).", "Telegram-бот");
         _btnAddKey.Click += (_, _) => AddKey();
+        _btnCopyKey.Click += (_, _) => CopyForFriend();
         _btnDelKey.Click += (_, _) => DelKey();
-        _btnCopyKey.Click += (_, _) => { if (_lvKeys.SelectedItems.Count > 0) Clipboard.SetText(((KeyEntry)_lvKeys.SelectedItems[0].Tag!).Key); };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
+        Tick();
     }
 
     void BuildLayout()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
 
         var hint = new Label
         {
-            AutoSize = true, MaximumSize = new Size(820, 0), Padding = new Padding(0, 0, 0, 6),
-            Text = "Включите это на компьютере, который стоит на хорошем проводном интернете и работает постоянно " +
-                   "(например, старый ноутбук у родителей). Тогда он будет «сборщиком» для ваших телефонов вместо платного сервера.",
+            AutoSize = true, MaximumSize = new Size(840, 0), Padding = new Padding(0, 0, 0, 4),
+            Text = "Для компьютера, который стоит на домашнем интернете (кабель или Wi-Fi) и работает постоянно. " +
+                   "Одна кнопка — и он сам запускается при включении (даже без входа в Windows), не засыпает, " +
+                   "открывает порт и пробрасывает его на роутере. Управлять можно отсюда или из Telegram.",
         };
-        root.Controls.Add(hint);
+        root.Controls.Add(hint, 0, 0);
+        root.SetColumnSpan(hint, 2);
 
         var top = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        top.Controls.AddRange(new Control[] { Lbl("Порт:"), _numPort, _btnRun, _lblStatus });
-        root.Controls.Add(top);
+        top.Controls.AddRange(new Control[] { Lbl("Порт:"), _numPort, _btnSetup, _btnRemove, _lblStatus });
+        var info = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        info.Controls.AddRange(new Control[] { top, _lblInfo, _btnCopyAddr });
+        root.Controls.Add(info, 0, 1);
+        root.SetColumnSpan(info, 2);
 
-        var setup = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        var addr = new FlowLayoutPanel { AutoSize = true };
-        addr.Controls.AddRange(new Control[] { _lblAddr, _btnCopyAddr, _btnCheck });
-        var btns = new FlowLayoutPanel { AutoSize = true };
-        btns.Controls.AddRange(new Control[] { _btnFirewall, _btnUpnp, _btnPower });
-        setup.Controls.AddRange(new Control[] { addr, btns, _chkAuto, _chkWin });
-        root.Controls.Add(setup);
+        var gTg = new GroupBox { Text = "Telegram-бот (управление издалека)", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
+        var tg = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
+        tg.Controls.AddRange(new Control[] { _txtToken, _btnSaveToken, _lnkHowto, _lblPair });
+        gTg.Controls.Add(tg);
+        root.Controls.Add(gTg, 0, 2);
+        root.SetColumnSpan(gTg, 2);
 
-        var gKeys = new GroupBox { Text = "Ключи доступа (у кого есть ключ — тот может пользоваться)", Dock = DockStyle.Fill, Padding = new Padding(6) };
-        _lvKeys.Columns.Add("Кому", 160);
-        _lvKeys.Columns.Add("Ключ", 330);
+        var gKeys = new GroupBox { Text = "Ключи (кому разрешено пользоваться)", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        _lvKeys.Columns.Add("Кому", 120);
+        _lvKeys.Columns.Add("Ключ", 260);
         var kb = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
         kb.Controls.AddRange(new Control[] { _btnAddKey, _btnCopyKey, _btnDelKey });
         gKeys.Controls.Add(_lvKeys);
         gKeys.Controls.Add(kb);
-        root.Controls.Add(gKeys);
+        root.Controls.Add(gKeys, 0, 3);
 
-        var gCl = new GroupBox { Text = "Кто сейчас подключён", Dock = DockStyle.Fill, Padding = new Padding(6) };
-        _lvClients.Columns.Add("Кто", 160);
-        _lvClients.Columns.Add("Каналов", 80);
-        _lvClients.Columns.Add("Соединений", 95);
-        _lvClients.Columns.Add("Откуда", 400);
+        var gCl = new GroupBox { Text = "Кто подключён", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        _lvClients.Columns.Add("Кто", 120);
+        _lvClients.Columns.Add("Каналов", 70);
+        _lvClients.Columns.Add("Соединений", 90);
         gCl.Controls.Add(_lvClients);
-        root.Controls.Add(gCl);
+        root.Controls.Add(gCl, 1, 3);
     }
 
-    static Label Lbl(string t) => new() { Text = t, AutoSize = true, Padding = new Padding(0, 12, 0, 0) };
+    static Label Lbl(string t) => new() { Text = t, AutoSize = true, Padding = new Padding(0, 13, 0, 0) };
 
-    void Save()
+    void LoadConfig()
     {
-        try { _cfg.Save(ConfigPath); } catch (Exception ex) { _log("Не удалось сохранить настройки сервера: " + ex.Message); }
-    }
-
-    public void AutoStartIfNeeded()
-    {
-        if (_o.ServerAutoStart && !Running) Toggle();
-    }
-
-    void Toggle()
-    {
-        if (_server != null)
+        try { _cfg = ServerConfig.Load(ServerService.ConfigPath); }
+        catch { return; }
+        bool changed = false;
+        if (_cfg.Keys.Count == 0) { _cfg.AddKey("me"); changed = true; }
+        if (string.IsNullOrEmpty(_cfg.PairCode))
         {
-            _server.Dispose();
-            _server = null;
-            WinTools.KeepAwake(false);
+            _cfg.PairCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10_000_000, 99_999_999).ToString();
+            changed = true;
+        }
+        if (!File.Exists(ServerService.ConfigPath)) _cfg.Upnp = true;
+        if (changed && File.Exists(ServerService.ConfigPath)) SaveConfig(); // don't create files on PCs that never use the server
+        RefreshKeys();
+    }
+
+    void SaveConfig()
+    {
+        try { _cfg.Save(ServerService.ConfigPath); }
+        catch (Exception ex) { _log("Не удалось сохранить настройки сервера: " + ex.Message); }
+    }
+
+    async Task RunElevated(string args)
+    {
+        _cfg.Port = (int)_numPort.Value;
+        SaveConfig();
+        _btnSetup.Enabled = _btnRemove.Enabled = false;
+        _log("Нужно разрешение администратора — подтвердите в окне Windows…");
+        try { File.Delete(ServerService.SetupLog); } catch { }
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = true, Verb = "runas" });
+            if (p != null) await p.WaitForExitAsync();
+            if (File.Exists(ServerService.SetupLog))
+                foreach (var line in File.ReadAllLines(ServerService.SetupLog)) _log(line);
+        }
+        catch { _log("Отменено (нет прав администратора)"); }
+        _btnSetup.Enabled = _btnRemove.Enabled = true;
+        await Task.Delay(3000);
+        Tick();
+    }
+
+    void Tick()
+    {
+        try
+        {
+            _status = File.Exists(ServerService.StatusPath)
+                ? JsonSerializer.Deserialize<ServerStatus>(File.ReadAllText(ServerService.StatusPath))
+                : null;
+        }
+        catch { /* being rewritten right now */ }
+
+        bool run = Running;
+        _lblStatus.Text = run ? $"🟢 Работает · {_status!.Mbps:F1} Мбит/с" : "⚪ Сервер выключен";
+        _lblStatus.ForeColor = run ? Color.FromArgb(0, 120, 60) : SystemColors.GrayText;
+        _btnSetup.Text = run ? "⚡ Применить настройки заново" : "⚡ Сделать этот ПК сервером";
+        _btnRemove.Visible = run || File.Exists(ServerService.ExePath);
+        _numPort.Enabled = true;
+        _btnCopyAddr.Enabled = run && _status!.PublicIp != null;
+
+        if (run)
+        {
+            var s = _status!;
+            var lines = new List<string> { "Адрес для друзей: " + (s.PublicIp != null ? $"{s.PublicIp}   порт {s.Port}" : "определяется…") };
+            if (s.GreyIp) lines.Add("⚠ У провайдера «серый» IP — из интернета к серверу не подключиться. Попросите у провайдера «белый IP».");
+            if (s.UpnpResult != null) lines.Add("Роутер: " + s.UpnpResult);
+            if (s.Platform != null) lines.Add(s.Platform);
+            lines.Add(s.TelegramOn ? "Telegram-бот: включён" : "Telegram-бот: не настроен");
+            _lblInfo.Text = string.Join(Environment.NewLine, lines);
+
+            _lvClients.BeginUpdate();
+            _lvClients.Items.Clear();
+            foreach (var c in s.Clients) _lvClients.Items.Add(new ListViewItem(new[] { c.KeyName, c.Links.ToString(), c.Streams.ToString() }));
+            _lvClients.EndUpdate();
+
+            // show new server log lines in the window's log
+            int start = _lastLogLine == null ? Math.Max(0, s.Log.Count - 5) : s.Log.LastIndexOf(_lastLogLine) + 1;
+            for (int i = start; i < s.Log.Count; i++) _log("[сервер] " + s.Log[i]);
+            if (s.Log.Count > 0) _lastLogLine = s.Log[^1];
         }
         else
         {
-            _cfg.Port = (int)_numPort.Value;
-            Save();
-            try
+            _lblInfo.Text = "Нажмите кнопку выше — Windows один раз спросит разрешение администратора.";
+            _lvClients.Items.Clear();
+        }
+
+        // the server may have changed keys (Telegram /add, /del) or owners
+        try
+        {
+            var fresh = ServerConfig.Load(ServerService.ConfigPath);
+            if (string.Join("|", fresh.Keys.Select(k => k.Name + k.Key)) != string.Join("|", _cfg.Keys.Select(k => k.Name + k.Key))
+                || fresh.TelegramOwners.Count != _cfg.TelegramOwners.Count)
             {
-                var s = new BondServer(_cfg, _log);
-                s.Start();
-                _server = s;
-                WinTools.KeepAwake(true);
-                _ = CheckIp();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(FindForm(), $"Не удалось включить сервер: {ex.Message}\n\nВозможно, порт {_cfg.Port} занят — выберите другой.", "NetBond");
+                _cfg = fresh;
+                RefreshKeys();
             }
         }
-        UpdateUi();
-    }
-
-    void UpdateUi()
-    {
-        _btnRun.Text = Running ? "■  Выключить сервер" : "▶  Включить сервер";
-        _numPort.Enabled = !Running;
-        _lblStatus.Text = Running ? "Сервер работает" : "Сервер выключен";
-        _lblStatus.ForeColor = Running ? Color.FromArgb(0, 120, 60) : SystemColors.GrayText;
-        _lblAddr.Text = "Адрес для подключения: " + (_publicIp != null ? $"{_publicIp}:{_numPort.Value}" : "нажмите «Проверить IP»");
-        _btnCopyAddr.Enabled = _publicIp != null;
-    }
-
-    async Task CheckIp()
-    {
-        _publicIp = await PortTools.GetPublicIpAsync();
-        UpdateUi();
-        if (_publicIp == null) _log("Не удалось узнать внешний IP (нет интернета?)");
-        else _log($"Внешний IP этого компьютера: {_publicIp}. Его и ключ вводите в NetBond на ПК с телефонами.");
-    }
-
-    async Task Upnp()
-    {
-        _btnUpnp.Enabled = false;
-        _log("Прошу роутер пробросить порт…");
-        var r = await PortTools.ForwardPortAsync((int)_numPort.Value);
-        _log(r.Message);
-        if (r.RouterExternalIp != null && PortTools.IsGrey(r.RouterExternalIp))
-            _log($"⚠ Роутер получает от провайдера «серый» адрес {r.RouterExternalIp}: из интернета к нему не подключиться. " +
-                 "Попросите у провайдера «белый IP» (часто бесплатно или ~100 ₽/мес).");
-        else if (r.RouterExternalIp != null && _publicIp != null && r.RouterExternalIp != _publicIp)
-            _log($"⚠ Адрес роутера ({r.RouterExternalIp}) не совпадает с внешним ({_publicIp}) — скорее всего у провайдера «серый» IP.");
-        _btnUpnp.Enabled = true;
-    }
-
-    void AddKey()
-    {
-        var name = Prompt("Для кого ключ? (например: Вася)");
-        if (string.IsNullOrWhiteSpace(name)) return;
-        name = name.Trim();
-        if (_cfg.Keys.Any(k => k.Name == name)) { MessageBox.Show(FindForm(), "Ключ с таким именем уже есть", "NetBond"); return; }
-        var k = _cfg.AddKey(name);
-        Save();
-        _server?.UpdateKeys();
-        RefreshKeys();
-        Clipboard.SetText(k.Key);
-        _log($"Ключ для «{name}» создан и скопирован: {k.Key}");
-    }
-
-    void DelKey()
-    {
-        if (_lvKeys.SelectedItems.Count == 0) return;
-        var k = (KeyEntry)_lvKeys.SelectedItems[0].Tag!;
-        if (MessageBox.Show(FindForm(), $"Удалить ключ «{k.Name}»? Тот, у кого он есть, сразу отключится.", "NetBond",
-                MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-        _cfg.Keys.Remove(k);
-        Save();
-        _server?.UpdateKeys();
-        RefreshKeys();
-        _log($"Ключ «{k.Name}» удалён");
+        catch { }
+        _lblPair.Text = _cfg.TelegramToken.Length == 0 ? ""
+            : _cfg.TelegramOwners.Count > 0 ? $"✔ Бот привязан ({_cfg.TelegramOwners.Count}). Ещё кого-то: /start {_cfg.PairCode}"
+            : $"Отправьте своему боту:  /start {_cfg.PairCode}";
     }
 
     void RefreshKeys()
@@ -222,22 +231,43 @@ sealed class ServerTab : TabPage
         foreach (var k in _cfg.Keys) _lvKeys.Items.Add(new ListViewItem(new[] { k.Name, k.Key }) { Tag = k });
     }
 
-    void Tick()
+    void AddKey()
     {
-        _lvClients.BeginUpdate();
-        _lvClients.Items.Clear();
-        if (_server != null)
-            foreach (var c in _server.Clients())
-                _lvClients.Items.Add(new ListViewItem(new[] { c.KeyName, c.Links.ToString(), c.Streams.ToString(),
-                    string.Join(", ", c.LinkNames.Select(n => n.Split(':')[0]).Distinct()) }));
-        _lvClients.EndUpdate();
-        if (_server != null)
-        {
-            long now = Environment.TickCount64, bytes = _server.Traffic.Rx + _server.Traffic.Tx;
-            double mbps = (bytes - _lastBytes) * 8 / 1e6 / Math.Max(0.001, (now - _lastT) / 1000.0);
-            _lastBytes = bytes; _lastT = now;
-            _lblStatus.Text = $"Сервер работает · {mbps:F1} Мбит/с";
-        }
+        var name = Prompt("Для кого ключ? (например: Вася)");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        name = name.Trim();
+        LoadConfig();
+        if (_cfg.Keys.Any(k => k.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { MessageBox.Show(FindForm(), "Ключ с таким именем уже есть", "NetBond"); return; }
+        var k = _cfg.AddKey(name);
+        SaveConfig();
+        RefreshKeys();
+        _log($"Ключ для «{name}» создан");
+        CopyText(k);
+    }
+
+    void CopyForFriend()
+    {
+        if (_lvKeys.SelectedItems.Count == 0) { MessageBox.Show(FindForm(), "Выберите ключ в списке", "NetBond"); return; }
+        CopyText((KeyEntry)_lvKeys.SelectedItems[0].Tag!);
+    }
+
+    void CopyText(KeyEntry k)
+    {
+        var text = $"NetBond → режим «Через свой сервер»\nСервер: {_status?.PublicIp ?? "?"}\nПорт: {(int)_numPort.Value}\nКлюч: {k.Key}";
+        Clipboard.SetText(text);
+        _log($"Скопировано для «{k.Name}» — вставьте другу в мессенджер");
+    }
+
+    void DelKey()
+    {
+        if (_lvKeys.SelectedItems.Count == 0) return;
+        var k = (KeyEntry)_lvKeys.SelectedItems[0].Tag!;
+        if (MessageBox.Show(FindForm(), $"Удалить ключ «{k.Name}»? Этот человек сразу отключится.", "NetBond", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        LoadConfig();
+        _cfg.Keys.RemoveAll(x => x.Name == k.Name);
+        SaveConfig();
+        RefreshKeys();
+        _log($"Ключ «{k.Name}» удалён");
     }
 
     string? Prompt(string text)
@@ -249,12 +279,5 @@ sealed class ServerTab : TabPage
         f.Controls.AddRange(new Control[] { l, t, ok });
         f.AcceptButton = ok;
         return f.ShowDialog(FindForm()) == DialogResult.OK ? t.Text : null;
-    }
-
-    public void StopServer()
-    {
-        _server?.Dispose();
-        _server = null;
-        WinTools.KeepAwake(false);
     }
 }
