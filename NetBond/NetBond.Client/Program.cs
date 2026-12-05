@@ -3,7 +3,7 @@ namespace NetBond.Client;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         using var mutex = new Mutex(true, "NetBond-single-instance", out bool first);
         if (!first)
@@ -16,6 +16,6 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, _) => SystemProxy.Restore();
         Application.ThreadException += (_, e) => MessageBox.Show(e.Exception.Message, "NetBond");
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        Application.Run(new MainForm(startHidden: args.Contains("--tray")));
     }
 }

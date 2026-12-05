@@ -38,18 +38,22 @@ sealed class MainForm : Form
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
     bool _updatingList;
     CancellationTokenSource? _testCts;
+    readonly ServerTab _serverTab;
+    bool _startHidden;
 
-    public MainForm()
+    public MainForm(bool startHidden = false)
     {
+        _startHidden = startHidden;
         Text = "NetBond — объединение интернета с телефонов";
         Font = new Font("Segoe UI", 9.5f);
-        ClientSize = new Size(860, 680);
+        ClientSize = new Size(900, 760);
         MinimumSize = new Size(720, 560);
         StartPosition = FormStartPosition.CenterScreen;
         try { using var s = typeof(MainForm).Assembly.GetManifestResourceStream("icon.ico"); if (s != null) Icon = new Icon(s); } catch { }
 
         _engine = new ClientEngine(_o);
         _engine.Log += s => BeginInvokeSafe(() => AddLog(s));
+        _serverTab = new ServerTab(_o, s => BeginInvokeSafe(() => AddLog(s)));
         BuildLayout();
         LoadOptions();
 
@@ -75,18 +79,29 @@ sealed class MainForm : Form
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) { Hide(); _tray.ShowBalloonTip(1500, "NetBond", _engine.Running ? "Работает в фоне" : "Свёрнут в трей", ToolTipIcon.Info); } };
 
         RefreshList(true);
+        Shown += (_, _) => _serverTab.AutoStartIfNeeded();
         AddLog("Подключите телефоны кабелем USB и включите на них «USB-модем» (Android: Настройки → Точка доступа → USB-модем; iPhone: Режим модема + iTunes).");
     }
 
     void BuildLayout()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
+        var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(8) };
+        outer.RowStyles.Add(new RowStyle(SizeType.Percent, 72));
+        outer.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
+        Controls.Add(outer);
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var pageClient = new TabPage("Объединение (телефоны)") { Padding = new Padding(6) };
+        tabs.TabPages.Add(pageClient);
+        tabs.TabPages.Add(_serverTab);
+        outer.Controls.Add(tabs);
+        outer.Controls.Add(_log);
+
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
-        Controls.Add(root);
+        pageClient.Controls.Add(root);
 
         // mode
         var gMode = new GroupBox { Text = "Режим", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8) };
@@ -127,8 +142,6 @@ sealed class MainForm : Form
         var act = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
         act.Controls.AddRange(new Control[] { _btnStart, _btnTest, _lblTotal });
         root.Controls.Add(act);
-
-        root.Controls.Add(_log);
     }
 
     static Label Lbl(string t) => new() { Text = t, AutoSize = true, Padding = new Padding(6, 6, 0, 0) };
@@ -327,8 +340,30 @@ sealed class MainForm : Form
         Activate();
     }
 
+    protected override void SetVisibleCore(bool value)
+    {
+        if (_startHidden && value)
+        {
+            // started with Windows: live in the tray, but still create the window so timers run
+            _startHidden = false;
+            if (!IsHandleCreated) CreateHandle();
+            _serverTab.AutoStartIfNeeded();
+            value = false;
+        }
+        base.SetVisibleCore(value);
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (_serverTab.Running && e.CloseReason == CloseReason.UserClosing &&
+            MessageBox.Show(this, "Сервер работает. Выключить его и выйти?\n\n«Нет» — свернуть в трей, сервер продолжит работать.",
+                "NetBond", MessageBoxButtons.YesNo) != DialogResult.Yes)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        _serverTab.StopServer();
         SaveOptions();
         _testCts?.Cancel();
         _engine.Stop();
