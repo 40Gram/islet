@@ -171,7 +171,7 @@ public sealed class ServerHost : IDisposable
         _bot = null;
         if (string.IsNullOrWhiteSpace(_cfg.TelegramToken)) return;
         _botCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-        _bot = new TelegramBot(_cfg.TelegramToken, OnBotMessage, Log);
+        _bot = new TelegramBot(_cfg.TelegramToken, Menu, OnBotMessage, Log);
         var bot = _bot;
         _ = Task.Run(() => bot.RunAsync(_botCts.Token));
         Log("Telegram-бот включён");
@@ -185,6 +185,10 @@ public sealed class ServerHost : IDisposable
     /// <summary>Message to the owners in Telegram.</summary>
     public Task Notify(string text) => NotifyOwners(text);
 
+    const string BStatus = "📊 Статус", BAdd = "➕ Добавить друга", BKeys = "🔑 Ключи", BIp = "🌐 Адрес", BLog = "📜 Журнал", BReboot = "🔄 Перезагрузить";
+    static readonly string[][] Menu = { new[] { BStatus, BAdd }, new[] { BKeys, BIp }, new[] { BLog, BReboot } };
+    readonly Dictionary<long, string> _waiting = new(); // chat -> what we asked ("add")
+
     async Task NotifyOwners(string text)
     {
         var bot = _bot;
@@ -195,7 +199,7 @@ public sealed class ServerHost : IDisposable
     string AddressText() =>
         _publicIp != null ? $"Адрес: {_publicIp}   Порт: {_cfg.Port}" : $"Порт: {_cfg.Port} (внешний IP пока не определён)";
 
-    async Task<string?> OnBotMessage(long chat, string text)
+    async Task<BotReply?> OnBotMessage(long chat, string text, bool button)
     {
         text = text.Trim();
         var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -212,14 +216,38 @@ public sealed class ServerHost : IDisposable
                 _cfg.TelegramOwners.Add(chat);
                 SaveConfig();
                 Log($"Telegram: добавлен владелец {chat}");
-                return "✅ Готово, теперь вы управляете этим сервером.\n\n" + Help();
+                return "✅ Готово, теперь вы управляете этим сервером. Пользуйтесь кнопками внизу 👇";
             }
-            return "🔒 Это частный сервер. Чтобы управлять им, отправьте: /start КОД\n(код написан в NetBond на сервере, вкладка «Сервер»)";
+            return new BotReply { Text = "🔒 Это частный сервер. Чтобы управлять им, отправьте: /start КОД\n(код написан в NetBond на сервере, вкладка «Сервер»)", Menu = false };
         }
 
-        switch (cmd)
+        // button presses under messages
+        if (button)
         {
-            case "/start": case "/help": return Help();
+            if (text.StartsWith("del:")) return new BotReply
+            {
+                Text = $"Забрать ключ у «{text[4..]}»? Он сразу отключится.",
+                Inline = new() { new() { ("✅ Да, забрать", "delok:" + text[4..]), ("Отмена", "cancel") } },
+            };
+            if (text.StartsWith("delok:")) return DeleteKey(text[6..]);
+            if (text.StartsWith("show:"))
+            {
+                var k = _cfg.Keys.FirstOrDefault(x => x.Name == text[5..]);
+                return k == null ? "Такого ключа уже нет" : FriendMessage(k);
+            }
+            if (text == "addask") { _waiting[chat] = "add"; return new BotReply { Text = "Как зовут друга? Напишите имя:", Menu = null }; }
+            if (text == "rebootok") return DoReboot();
+            if (text == "cancel") { _waiting.Remove(chat); return "Отменено"; }
+            return null;
+        }
+
+        // the bot asked for a name
+        if (_waiting.Remove(chat, out var waiting) && waiting == "add" && !text.StartsWith('/') && !Menu.SelectMany(r => r).Contains(text))
+            return await AddKey(chat, text);
+
+        switch (text == BStatus ? "/status" : text == BAdd ? "/addask" : text == BKeys ? "/keys" : text == BIp ? "/ip"
+               : text == BLog ? "/log" : text == BReboot ? "/reboot" : cmd)
+        {
             case "/status":
             {
                 var cl = _server.Clients();
@@ -236,51 +264,75 @@ public sealed class ServerHost : IDisposable
                 foreach (var c in cl) sb.AppendLine($"• {c.KeyName}: каналов {c.Links}, соединений {c.Streams}");
                 return sb.ToString();
             }
+            case "/addask":
+                _waiting[chat] = "add";
+                return new BotReply { Text = "Как зовут друга? Напишите имя:", Menu = null };
+            case "/add":
+                if (arg.Length == 0) { _waiting[chat] = "add"; return new BotReply { Text = "Как зовут друга? Напишите имя:", Menu = null }; }
+                return await AddKey(chat, arg);
             case "/ip":
                 await WatchIp();
                 return AddressText();
             case "/keys":
-                return _cfg.Keys.Count == 0 ? "Ключей нет. /add Имя" :
-                    string.Join("\n", _cfg.Keys.Select(k => $"• {k.Name}: {k.Key}"));
-            case "/add":
             {
-                var name = arg.Length > 0 ? arg : "друг" + (_cfg.Keys.Count + 1);
-                if (_cfg.Keys.Any(k => k.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return $"Ключ «{name}» уже есть: /keys";
-                var k = _cfg.AddKey(name);
-                SaveConfig();
-                _server.UpdateKeys();
-                Log($"Telegram: создан ключ «{name}»");
-                if (_publicIp == null) await WatchIp();
-                return $"Ключ для «{name}» создан. Перешлите ему это сообщение:\n\n" +
-                       "NetBond → режим «Через свой сервер»\n" +
-                       $"Сервер: {_publicIp ?? "?"}\nПорт: {_cfg.Port}\nКлюч: {k.Key}";
+                if (_cfg.Keys.Count == 0) return new BotReply { Text = "Ключей нет", Inline = new() { new() { ("➕ Добавить друга", "addask") } } };
+                var rows = _cfg.Keys.Select(k => new List<(string, string)> { ("📨 " + k.Name, "show:" + k.Name), ("🗑 Забрать", "del:" + k.Name) }).ToList();
+                rows.Add(new() { ("➕ Добавить друга", "addask") });
+                return new BotReply { Text = "Ключи. «📨 Имя» — сообщение для друга, «🗑» — забрать ключ:", Inline = rows };
             }
             case "/del":
-            {
-                if (arg.Length == 0) return "Напишите имя: /del Имя";
-                int n = _cfg.Keys.RemoveAll(k => k.Name.Equals(arg, StringComparison.OrdinalIgnoreCase));
-                if (n == 0) return $"Ключа «{arg}» нет: /keys";
-                SaveConfig();
-                _server.UpdateKeys();
-                Log($"Telegram: удалён ключ «{arg}»");
-                return $"Ключ «{arg}» удалён, этот человек отключён.";
-            }
+                return arg.Length == 0 ? "Напишите имя: /del Имя" : DeleteKey(arg);
             case "/log":
                 lock (_log) return _log.Count == 0 ? "Пусто" : string.Join("\n", _log.TakeLast(25));
             case "/reboot":
                 if (Reboot == null) return "Перезагрузка здесь недоступна";
-                if (arg != "да") return "Перезагрузить компьютер-сервер? Отправьте: /reboot да\n(через 1–2 минуты сервер включится сам)";
-                Log("Telegram: перезагрузка");
-                _ = Task.Run(async () => { await Task.Delay(3000); Reboot(); });
-                return "🔄 Перезагружаю. Напишу, когда сервер снова запустится.";
+                if (arg == "да") return DoReboot();
+                return new BotReply
+                {
+                    Text = "Перезагрузить компьютер-сервер? Через 1–2 минуты он включится сам и напишет сюда.",
+                    Inline = new() { new() { ("🔄 Да, перезагрузить", "rebootok"), ("Отмена", "cancel") } },
+                };
             default:
                 return Help();
         }
     }
 
-    static string Help() =>
-        "Команды:\n/status — состояние\n/add Имя — выдать ключ другу\n/keys — все ключи\n/del Имя — забрать ключ\n" +
-        "/ip — адрес для подключения\n/log — последние события\n/reboot — перезагрузить компьютер";
+    async Task<BotReply> AddKey(long chat, string name)
+    {
+        name = name.Trim();
+        if (name.Length > 40) name = name[..40];
+        if (_cfg.Keys.Any(k => k.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return $"Ключ «{name}» уже есть — смотрите «{BKeys}»";
+        var k = _cfg.AddKey(name);
+        SaveConfig();
+        _server.UpdateKeys();
+        Log($"Telegram: создан ключ «{name}»");
+        if (_publicIp == null) await WatchIp();
+        if (_bot is { } bot) await bot.SendAsync(chat, $"✅ Ключ для «{name}» создан. Перешлите ему сообщение ниже 👇");
+        return FriendMessage(k);
+    }
+
+    BotReply FriendMessage(KeyEntry k) =>
+        "NetBond → режим «Через свой сервер»\n" + $"Сервер: {_publicIp ?? "?"}\nПорт: {_cfg.Port}\nКлюч: {k.Key}";
+
+    BotReply DeleteKey(string name)
+    {
+        int n = _cfg.Keys.RemoveAll(k => k.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (n == 0) return $"Ключа «{name}» нет";
+        SaveConfig();
+        _server.UpdateKeys();
+        Log($"Telegram: удалён ключ «{name}»");
+        return $"🗑 Ключ «{name}» забран, этот человек отключён.";
+    }
+
+    BotReply DoReboot()
+    {
+        if (Reboot == null) return "Перезагрузка здесь недоступна";
+        Log("Telegram: перезагрузка");
+        _ = Task.Run(async () => { await Task.Delay(3000); Reboot(); });
+        return "🔄 Перезагружаю. Напишу, когда сервер снова запустится.";
+    }
+
+    static string Help() => "Пользуйтесь кнопками внизу 👇";
 
     public void Dispose()
     {
