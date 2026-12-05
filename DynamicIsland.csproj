@@ -16,6 +16,8 @@
     <Product>Islet</Product>
     <AssemblyTitle>Islet</AssemblyTitle>
     <Version>1.0.4</Version>
+    <!-- NetBond is a separate program in its own folder -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);NetBond/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="6" />
