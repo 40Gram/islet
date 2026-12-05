@@ -26,6 +26,15 @@ public sealed class ServerConfig
     public string PairCode { get; set; } = "";
     /// <summary>Linux server: switched off from Telegram ("netbond-server enable" to switch on).</summary>
     public bool Disabled { get; set; }
+    /// <summary>People who use the bot (full = like the owner, limited = status + own cloud).</summary>
+    public List<BotUser> BotUsers { get; set; } = new();
+    /// <summary>Invitation links that were not used yet.</summary>
+    public List<BotInvite> Invites { get; set; } = new();
+    /// <summary>Cloud for photos: on/off, folder (empty = "cloud" next to the config), port (0 = server port + 1).</summary>
+    public bool Cloud { get; set; } = true;
+    public string CloudDir { get; set; } = "";
+    public int CloudPort { get; set; }
+    public int CloudPortOrDefault => CloudPort > 0 ? CloudPort : Port + 1;
 
     static readonly JsonSerializerOptions J = new() { WriteIndented = true };
 
@@ -49,6 +58,25 @@ public sealed class ServerConfig
         Keys.Add(k);
         return k;
     }
+}
+
+public sealed class BotUser
+{
+    public long Chat { get; set; }
+    public string Name { get; set; } = "";
+    public bool Full { get; set; }
+    /// <summary>Folder name inside the cloud.</summary>
+    public string Folder { get; set; } = "";
+    /// <summary>Login/password for automatic upload from the phone (WebDAV).</summary>
+    public string DavLogin { get; set; } = "";
+    public string DavPassword { get; set; } = "";
+}
+
+public sealed class BotInvite
+{
+    public string Code { get; set; } = "";
+    public bool Full { get; set; }
+    public DateTime ExpiresUtc { get; set; }
 }
 
 /// <summary>Info about one connected person for the UI.</summary>

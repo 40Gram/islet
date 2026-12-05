@@ -1,35 +1,45 @@
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
 namespace NetBond;
 
-/// <summary>What the bot answers: text plus optional buttons under the message.</summary>
+/// <summary>What the bot answers: text plus optional buttons.</summary>
 public sealed class BotReply
 {
     public string Text = "";
     /// <summary>Buttons under the message: rows of (label, callback data).</summary>
     public List<List<(string label, string data)>>? Inline;
-    /// <summary>Show the big menu keyboard at the bottom (owners) or remove it (strangers).</summary>
-    public bool? Menu = true;
+    /// <summary>Menu keyboard at the bottom; null = decided by the host.</summary>
+    public string[][]? Keyboard;
+    /// <summary>Remove the bottom keyboard (strangers).</summary>
+    public bool RemoveKeyboard;
 
     public static implicit operator BotReply(string text) => new() { Text = text };
 }
 
-/// <summary>Minimal Telegram bot (long polling): text messages and button presses.</summary>
+/// <summary>A file someone sent to the bot.</summary>
+public sealed record BotMedia(string FileId, string FileName, long Size, string Kind);
+
+/// <summary>One incoming message or button press.</summary>
+public sealed record BotUpdate(long Chat, string Text, bool IsButton, string FromName, BotMedia? Media);
+
+/// <summary>Minimal Telegram bot (long polling): messages, buttons, files.</summary>
 public sealed class TelegramBot
 {
-    readonly string _token;
-    readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = true }) { Timeout = TimeSpan.FromSeconds(70) };
-    /// <summary>(chat, text or button data, isButton) → reply.</summary>
-    readonly Func<long, string, bool, Task<BotReply?>> _onMessage;
-    readonly Action<string> _log;
-    readonly string[][] _menu;
+    public const long MaxDownload = 20L * 1024 * 1024; // Telegram lets bots download files up to 20 MB
+    public const long MaxUpload = 50L * 1024 * 1024;   // and upload up to 50 MB
 
-    public TelegramBot(string token, string[][] menu, Func<long, string, bool, Task<BotReply?>> onMessage, Action<string> log)
+    readonly string _token;
+    readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = true }) { Timeout = TimeSpan.FromMinutes(10) };
+    readonly Func<BotUpdate, Task<BotReply?>> _onUpdate;
+    readonly Action<string> _log;
+    public string? Username { get; private set; }
+
+    public TelegramBot(string token, Func<BotUpdate, Task<BotReply?>> onUpdate, Action<string> log)
     {
         _token = token.Trim();
-        _menu = menu;
-        _onMessage = onMessage;
+        _onUpdate = onUpdate;
         _log = log;
     }
 
@@ -43,12 +53,20 @@ public sealed class TelegramBot
     {
         long offset = 0;
         bool firstError = true;
+        try
+        {
+            using var me = JsonDocument.Parse(await _http.GetStringAsync(Url("getMe"), ct));
+            Username = me.RootElement.GetProperty("result").GetProperty("username").GetString();
+        }
+        catch { }
         await SetCommands(ct);
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                using var resp = await _http.GetAsync(Url($"getUpdates?timeout=50&offset={offset}&allowed_updates=%5B%22message%22,%22callback_query%22%5D"), ct);
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(70));
+                using var resp = await _http.GetAsync(Url($"getUpdates?timeout=50&offset={offset}&allowed_updates=%5B%22message%22,%22callback_query%22%5D"), cts.Token);
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
                 if (!doc.RootElement.GetProperty("ok").GetBoolean())
                 {
@@ -58,27 +76,20 @@ public sealed class TelegramBot
                     continue;
                 }
                 firstError = true;
+                if (Username == null) _ = Task.Run(async () => { try { using var me = JsonDocument.Parse(await _http.GetStringAsync(Url("getMe"), ct)); Username = me.RootElement.GetProperty("result").GetProperty("username").GetString(); } catch { } });
                 foreach (var u in doc.RootElement.GetProperty("result").EnumerateArray())
                 {
                     offset = u.GetProperty("update_id").GetInt64() + 1;
-                    long chat; string text; bool button = false;
-                    if (u.TryGetProperty("callback_query", out var cb))
+                    var upd = Parse(u, ct);
+                    if (upd == null) continue;
+                    // each message on its own task: a slow download must not block the bot
+                    _ = Task.Run(async () =>
                     {
-                        button = true;
-                        text = cb.TryGetProperty("data", out var cd) ? cd.GetString() ?? "" : "";
-                        chat = cb.GetProperty("message").GetProperty("chat").GetProperty("id").GetInt64();
-                        try { using var r = await _http.PostAsync(Url("answerCallbackQuery"), Json(new { callback_query_id = cb.GetProperty("id").GetString() }), ct); } catch { }
-                    }
-                    else if (u.TryGetProperty("message", out var m) && m.TryGetProperty("text", out var t))
-                    {
-                        text = t.GetString() ?? "";
-                        chat = m.GetProperty("chat").GetProperty("id").GetInt64();
-                    }
-                    else continue;
-                    BotReply? reply;
-                    try { reply = await _onMessage(chat, text, button); }
-                    catch (Exception ex) { reply = "Ошибка: " + ex.Message; }
-                    if (reply != null) await SendAsync(chat, reply, ct);
+                        BotReply? reply;
+                        try { reply = await _onUpdate(upd); }
+                        catch (Exception ex) { reply = "Ошибка: " + ex.Message; }
+                        if (reply != null) await SendAsync(upd.Chat, reply, ct);
+                    });
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
@@ -91,14 +102,58 @@ public sealed class TelegramBot
         }
     }
 
+    BotUpdate? Parse(JsonElement u, CancellationToken ct)
+    {
+        if (u.TryGetProperty("callback_query", out var cb))
+        {
+            var data = cb.TryGetProperty("data", out var cd) ? cd.GetString() ?? "" : "";
+            var chat = cb.GetProperty("message").GetProperty("chat").GetProperty("id").GetInt64();
+            var id = cb.GetProperty("id").GetString();
+            _ = _http.PostAsync(Url("answerCallbackQuery"), Json(new { callback_query_id = id }), ct);
+            return new BotUpdate(chat, data, true, Name(cb), null);
+        }
+        if (!u.TryGetProperty("message", out var m)) return null;
+        long c = m.GetProperty("chat").GetProperty("id").GetInt64();
+        string text = m.TryGetProperty("text", out var t) ? t.GetString() ?? ""
+                    : m.TryGetProperty("caption", out var cap) ? cap.GetString() ?? "" : "";
+        BotMedia? media = null;
+        if (m.TryGetProperty("photo", out var ph) && ph.GetArrayLength() > 0)
+        {
+            var big = ph[ph.GetArrayLength() - 1];
+            media = new BotMedia(big.GetProperty("file_id").GetString()!, "", Size(big), "photo");
+        }
+        else
+        {
+            foreach (var kind in new[] { "video", "document", "video_note", "animation", "audio", "voice" })
+                if (m.TryGetProperty(kind, out var f))
+                {
+                    var name = f.TryGetProperty("file_name", out var fn) ? fn.GetString() ?? "" : "";
+                    media = new BotMedia(f.GetProperty("file_id").GetString()!, name, Size(f), kind);
+                    break;
+                }
+        }
+        if (media == null && text.Length == 0) return null;
+        return new BotUpdate(c, text, false, Name(m), media);
+    }
+
+    static long Size(JsonElement f) => f.TryGetProperty("file_size", out var s) ? s.GetInt64() : 0;
+
+    static string Name(JsonElement m)
+    {
+        if (!m.TryGetProperty("from", out var f)) return "";
+        var n = f.TryGetProperty("first_name", out var fn) ? fn.GetString() ?? "" : "";
+        if (f.TryGetProperty("username", out var un) && n.Length == 0) n = un.GetString() ?? "";
+        return n;
+    }
+
     public async Task SendAsync(long chat, BotReply reply, CancellationToken ct = default)
     {
         object? markup = null;
         if (reply.Inline is { Count: > 0 })
             markup = new { inline_keyboard = reply.Inline.Select(row => row.Select(b => new { text = b.label, callback_data = b.data }).ToArray()).ToArray() };
-        else if (reply.Menu == true)
-            markup = new { keyboard = _menu.Select(row => row.Select(l => new { text = l }).ToArray()).ToArray(), resize_keyboard = true, is_persistent = true };
-        else if (reply.Menu == false)
+        else if (reply.Keyboard != null)
+            markup = new { keyboard = reply.Keyboard.Select(row => row.Select(l => new { text = l }).ToArray()).ToArray(), resize_keyboard = true, is_persistent = true };
+        else if (reply.RemoveKeyboard)
             markup = new { remove_keyboard = true };
         try
         {
@@ -110,14 +165,64 @@ public sealed class TelegramBot
         catch (Exception ex) { _log("Telegram: не отправлено: " + ex.Message); }
     }
 
+    /// <summary>Downloads a file someone sent (max 20 MB, a Telegram limit for bots).</summary>
+    public async Task DownloadAsync(string fileId, string dest, CancellationToken ct)
+    {
+        using var doc = JsonDocument.Parse(await _http.GetStringAsync(Url("getFile?file_id=" + Uri.EscapeDataString(fileId)), ct));
+        if (!doc.RootElement.GetProperty("ok").GetBoolean())
+            throw new IOException(doc.RootElement.TryGetProperty("description", out var d) ? d.GetString() : "getFile failed");
+        var path = doc.RootElement.GetProperty("result").GetProperty("file_path").GetString();
+        using var resp = await _http.GetAsync($"{Api}/file/bot{_token}/{path}", HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+        var tmp = dest + ".part";
+        await using (var f = File.Create(tmp))
+            await (await resp.Content.ReadAsStreamAsync(ct)).CopyToAsync(f, ct);
+        File.Move(tmp, dest, true);
+    }
+
+    /// <summary>Sends a file from disk (or by a file_id Telegram already has). Returns Telegram's file_id.</summary>
+    public async Task<string?> SendFileAsync(long chat, string path, string? knownFileId, string caption, CancellationToken ct = default)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        long size = new FileInfo(path).Length;
+        string method, field;
+        if (ext is ".jpg" or ".jpeg" or ".png" or ".webp" && size <= 10 * 1024 * 1024) { method = "sendPhoto"; field = "photo"; }
+        else if (ext is ".mp4" or ".mov" or ".m4v") { method = "sendVideo"; field = "video"; }
+        else { method = "sendDocument"; field = "document"; }
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(chat.ToString()), "chat_id");
+        if (caption.Length > 0) form.Add(new StringContent(caption), "caption");
+        FileStream? fs = null;
+        try
+        {
+            if (knownFileId != null) form.Add(new StringContent(knownFileId), field);
+            else
+            {
+                if (size > MaxUpload) return null;
+                fs = File.OpenRead(path);
+                var sc = new StreamContent(fs);
+                sc.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                form.Add(sc, field, Path.GetFileName(path));
+            }
+            using var resp = await _http.PostAsync(Url(method), form, ct);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.GetProperty("ok").GetBoolean()) return null;
+            var res = doc.RootElement.GetProperty("result");
+            if (res.TryGetProperty("photo", out var ph) && ph.GetArrayLength() > 0) return ph[ph.GetArrayLength() - 1].GetProperty("file_id").GetString();
+            if (res.TryGetProperty(field, out var f) && f.TryGetProperty("file_id", out var id)) return id.GetString();
+            return null;
+        }
+        catch (Exception ex) { _log("Telegram: файл не отправлен: " + ex.Message); return null; }
+        finally { fs?.Dispose(); }
+    }
+
     async Task SetCommands(CancellationToken ct)
     {
         var cmds = new object[]
         {
             new { command = "menu", description = "Показать кнопки" },
             new { command = "status", description = "Состояние сервера" },
-            new { command = "add", description = "Ключ для друга: /add Имя" },
-            new { command = "keys", description = "Ключи" },
+            new { command = "photos", description = "Мои фото" },
         };
         try { using var r = await _http.PostAsync(Url("setMyCommands"), Json(new { commands = cmds }), ct); } catch { }
     }

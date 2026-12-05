@@ -47,7 +47,7 @@ net.core.wmem_max=16777216
 SYS
 sysctl --system >/dev/null 2>&1 || true
 
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q active; then ufw allow "$PORT"/tcp; fi
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q active; then ufw allow "$PORT"/tcp; ufw allow "$((PORT+1))"/tcp; fi
 
 systemctl daemon-reload
 systemctl enable --now netbond

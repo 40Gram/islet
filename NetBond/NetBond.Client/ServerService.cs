@@ -95,9 +95,9 @@ static class ServerService
             cfg.Save(ConfigPath);
 
             Run("netsh", "advfirewall firewall delete rule name=\"NetBond server\"");
-            bool fw = Run("netsh", $"advfirewall firewall add rule name=\"NetBond server\" dir=in action=allow protocol=TCP localport={port} profile=any") == 0;
+            bool fw = Run("netsh", $"advfirewall firewall add rule name=\"NetBond server\" dir=in action=allow protocol=TCP localport={port},{cfg.CloudPortOrDefault} profile=any") == 0;
             Run("netsh", $"advfirewall firewall add rule name=\"NetBond server\" dir=in action=allow program=\"{ExePath}\" profile=any");
-            L(fw ? $"✔ Брандмауэр: порт {port} открыт" : "✖ Брандмауэр: не удалось открыть порт");
+            L(fw ? $"✔ Брандмауэр: порты {port} (NetBond) и {cfg.CloudPortOrDefault} (облако) открыты" : "✖ Брандмауэр: не удалось открыть порт");
 
             // power: on mains never sleep/hibernate, lid does nothing, screen off after 1 min
             int p = 0;

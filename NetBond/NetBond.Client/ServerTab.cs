@@ -27,6 +27,8 @@ sealed class ServerTab : TabPage
     readonly TextBox _txtToken = new() { Width = 360, UseSystemPasswordChar = true, PlaceholderText = "токен от @BotFather" };
     readonly Button _btnSaveToken = new() { Text = "Сохранить", AutoSize = true };
     readonly Label _lblPair = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+    readonly TextBox _txtCloud = new() { Width = 360, ReadOnly = true };
+    readonly Button _btnCloud = new() { Text = "Выбрать папку…", AutoSize = true };
     readonly LinkLabel _lnkHowto = new() { Text = "Как создать бота", AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
 
     readonly ListView _lvKeys = new() { View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false, HeaderStyle = ColumnHeaderStyle.Nonclickable };
@@ -48,6 +50,7 @@ sealed class ServerTab : TabPage
         LoadConfig();
         _numPort.Value = Math.Clamp(_cfg.Port, 1, 65535);
         _txtToken.Text = _cfg.TelegramToken;
+        _txtCloud.Text = _cfg.CloudDir.Length > 0 ? _cfg.CloudDir : Path.Combine(ServerService.Dir, "cloud");
 
         _btnSetup.Click += async (_, _) => await RunElevated($"--setup-server {(int)_numPort.Value} \"{Environment.UserDomainName}\\{Environment.UserName}\"");
         _btnRemove.Click += async (_, _) =>
@@ -61,7 +64,18 @@ sealed class ServerTab : TabPage
             "1. В Telegram откройте @BotFather и отправьте /newbot\n2. Придумайте имя и адрес бота (…bot)\n" +
             "3. BotFather пришлёт токен вида 123456:ABC… — вставьте его сюда и нажмите «Сохранить»\n" +
             "4. Откройте своего бота и отправьте ему команду, которая написана ниже (/start КОД)\n\n" +
-            "Готово: управлять сервером сможете только вы (и те, кому дадите код).", "Telegram-бот");
+            "Готово: управлять сервером сможете только вы. Друзей приглашайте в боте кнопкой «👥 Доступ к боту».\n\n" +
+            "Облако: отправьте боту фото или видео — они сохранятся в папку облака на этом компьютере (у каждого своя папка).", "Telegram-бот");
+        _btnCloud.Click += (_, _) =>
+        {
+            using var d = new FolderBrowserDialog { Description = "Куда сохранять фото и видео (лучше на большой диск, например D:)", UseDescriptionForTitle = true };
+            if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
+            LoadConfig();
+            _cfg.CloudDir = Path.Combine(d.SelectedPath, "NetBond облако");
+            SaveConfig();
+            _txtCloud.Text = _cfg.CloudDir;
+            _log("Папка облака: " + _cfg.CloudDir + " (уже сохранённые фото остались в старой папке)");
+        };
         _btnExport.Click += (_, _) => Export();
         _btnImport.Click += (_, _) => Import();
         _btnAddKey.Click += (_, _) => AddKey();
@@ -106,6 +120,10 @@ sealed class ServerTab : TabPage
         var tg = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
         tg.Controls.AddRange(new Control[] { _txtToken, _btnSaveToken, _lnkHowto, _lblPair });
         gTg.Controls.Add(tg);
+        var cl = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
+        cl.Controls.AddRange(new Control[] { Lbl("Облако для фото — папка:"), _txtCloud, _btnCloud });
+        tg.Controls.Add(cl);
+        tg.SetFlowBreak(_lblPair, true);
         root.Controls.Add(gTg, 0, 2);
         root.SetColumnSpan(gTg, 2);
 
@@ -219,7 +237,7 @@ sealed class ServerTab : TabPage
         {
             var fresh = ServerConfig.Load(ServerService.ConfigPath);
             if (string.Join("|", fresh.Keys.Select(k => k.Name + k.Key)) != string.Join("|", _cfg.Keys.Select(k => k.Name + k.Key))
-                || fresh.TelegramOwners.Count != _cfg.TelegramOwners.Count)
+                || fresh.BotUsers.Count != _cfg.BotUsers.Count)
             {
                 _cfg = fresh;
                 RefreshKeys();
@@ -227,7 +245,7 @@ sealed class ServerTab : TabPage
         }
         catch { }
         _lblPair.Text = _cfg.TelegramToken.Length == 0 ? ""
-            : _cfg.TelegramOwners.Count > 0 ? $"✔ Бот привязан ({_cfg.TelegramOwners.Count}). Ещё кого-то: /start {_cfg.PairCode}"
+            : _cfg.BotUsers.Count > 0 ? $"✔ Бот привязан, пользователей: {_cfg.BotUsers.Count}. Друзей приглашайте в боте: «👥 Доступ к боту»"
             : $"Отправьте своему боту:  /start {_cfg.PairCode}";
     }
 
