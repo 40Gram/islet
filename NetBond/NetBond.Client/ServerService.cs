@@ -59,18 +59,10 @@ static class ServerService
         Run("netsh", "advfirewall firewall delete rule name=\"NetBond DNS\"");
         log.AppendLine("✔ Брандмауэр: порты NetBond закрыты");
         var b = LoadBackup();
-        if (b == null) return;
+        if (b == null) { UndoNoSleep(log, RouterService.TaskName); return; }
         if (b.Vpn.Length > 0) WireGuard.Undo(b.Vpn, s => log.AppendLine(s));
-        if (b.Power.Count > 0)
-        {
-            foreach (var (key, v) in b.Power)
-            {
-                var parts = key.Split(' ');
-                Run("powercfg", $"/setacvalueindex SCHEME_CURRENT {parts[0]} {parts[1]} {v}");
-            }
-            Run("powercfg", "/setactive SCHEME_CURRENT");
-            log.AppendLine("✔ Питание: сон, экран и крышка — как было до сервера");
-        }
+        if (b.Power.Count > 0 && !File.Exists(PowerBackupPath)) File.WriteAllText(PowerBackupPath, System.Text.Json.JsonSerializer.Serialize(b.Power)); // older versions kept it here
+        UndoNoSleep(log, RouterService.TaskName);
         if (b.AsusBattery)
         {
             int r = Run("powershell", "-NoProfile -Command \"$o=Get-CimInstance -Namespace root/wmi -ClassName AsusAtkWmi_WMNB -ErrorAction Stop; " +
@@ -128,6 +120,7 @@ static class ServerService
             Environment.Exit(0);
         };
         host.Vpn = new WireGuard.Backend(() => host.Config);
+        host.DnsOwnedElsewhere = RouterService.IsRunning;
         host.Start();
         // tell the owners when mains power goes away / comes back
         bool? lastAc = Power().ac;
@@ -151,12 +144,7 @@ static class ServerService
         {
             Directory.CreateDirectory(Dir);
             StopRunning();
-
-            var self = Environment.ProcessPath!;
-            if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(ExePath), StringComparison.OrdinalIgnoreCase))
-            {
-                File.Copy(self, ExePath, true);
-            }
+            InstallExe(TaskName);
             L("✔ Программа установлена в " + Dir);
 
             if (!string.IsNullOrWhiteSpace(user))
@@ -173,26 +161,11 @@ static class ServerService
             L(fw ? $"✔ Брандмауэр: порты {port} (NetBond) и {cfg.CloudPortOrDefault} (облако) открыты" : "✖ Брандмауэр: не удалось открыть порт");
 
             // remember how things were (only the first time: "apply again" must not overwrite the original)
-            var backup = LoadBackup();
-            if (backup == null)
-            {
-                backup = new Backup();
-                foreach (var (sub, name) in PowerSettings)
-                    if (QueryAc(sub, name) is uint v) backup.Power[$"{sub} {name}"] = v;
-            }
+            var backup = LoadBackup() ?? new Backup();
             backup.Ports = new List<int> { port, cfg.CloudPortOrDefault };
             SaveBackup(backup);
 
-            // power: on mains never sleep/hibernate, lid does nothing, screen off after 1 min
-            int p = 0;
-            p |= Run("powercfg", "/change standby-timeout-ac 0");
-            p |= Run("powercfg", "/change hibernate-timeout-ac 0");
-            p |= Run("powercfg", "/change monitor-timeout-ac 1");
-            p |= Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0");
-            p |= Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_SLEEP HYBRIDSLEEP 0");
-            Run("powercfg", "/setactive SCHEME_CURRENT");
-            L(p == 0 ? "✔ Питание: от сети не засыпает, закрытие крышки ничего не делает, экран гаснет через 1 мин"
-                     : "⚠ Питание: часть настроек не применилась");
+            ApplyNoSleep(L, backup.Power);
 
             // home network: DNS ad blocker (only from the home network and the VPN)
             Run("netsh", "advfirewall firewall delete rule name=\"NetBond DNS\"");
@@ -243,25 +216,108 @@ static class ServerService
         return 0;
     }
 
-    static void StopRunning()
+    static void StopRunning() => Run("schtasks", $"/end /tn {TaskName}");
+
+    // ---------------------------------------------------------------- shared with the router module
+
+    internal static bool TaskExists(string name) => Run("schtasks", $"/query /tn {name}") == 0;
+
+    static readonly Dictionary<string, (bool yes, DateTime at)> TaskCache = new();
+    /// <summary>For the window's 2-second refresh: asks Task Scheduler at most every 30 seconds.</summary>
+    internal static bool TaskExistsCached(string name)
     {
-        Run("schtasks", $"/end /tn {TaskName}");
+        lock (TaskCache)
+        {
+            if (TaskCache.TryGetValue(name, out var c) && DateTime.Now - c.at < TimeSpan.FromSeconds(30)) return c.yes;
+        }
+        bool yes = TaskExists(name);
+        lock (TaskCache) TaskCache[name] = (yes, DateTime.Now);
+        return yes;
+    }
+
+    /// <summary>
+    /// Copies this program to ProgramData (both modules run from there). If a different version is there and the other
+    /// module runs from it, that module is stopped for the copy and started again.
+    /// </summary>
+    internal static void InstallExe(string settingUp)
+    {
+        var self = Environment.ProcessPath!;
+        if (string.Equals(Path.GetFullPath(self), Path.GetFullPath(ExePath), StringComparison.OrdinalIgnoreCase)) return;
+        if (File.Exists(ExePath) && SameFile(self, ExePath)) return;
+        var others = new[] { TaskName, RouterService.TaskName }.Where(t => t != settingUp && TaskExists(t)).ToList();
+        foreach (var t in others) Run("schtasks", $"/end /tn {t}");
         foreach (var p in Process.GetProcessesByName("NetBond"))
         {
             try
             {
-                if (p.Id != Environment.ProcessId &&
-                    string.Equals(p.MainModule?.FileName, ExePath, StringComparison.OrdinalIgnoreCase))
-                {
-                    p.Kill();
-                    p.WaitForExit(5000);
-                }
+                if (p.Id != Environment.ProcessId && string.Equals(p.MainModule?.FileName, ExePath, StringComparison.OrdinalIgnoreCase))
+                { p.Kill(); p.WaitForExit(5000); }
             }
             catch { }
         }
+        File.Copy(self, ExePath, true);
+        foreach (var t in others) Run("schtasks", $"/run /tn {t}");
     }
 
-    static string RunOut(string exe, string args)
+    static bool SameFile(string a, string b)
+    {
+        try
+        {
+            if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using var fa = File.OpenRead(a);
+            using var fb = File.OpenRead(b);
+            return System.Security.Cryptography.SHA256.HashData(fa).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(fb));
+        }
+        catch { return false; }
+    }
+
+    /// <summary>How sleep/lid/screen were set before NetBond changed them (shared by the server and the router).</summary>
+    static string PowerBackupPath => Path.Combine(Dir, "before-power.json");
+
+    /// <summary>On mains: never sleep or hibernate, the lid does nothing, the screen goes off after 1 minute.</summary>
+    internal static void ApplyNoSleep(Action<string> L, Dictionary<string, uint>? legacy = null)
+    {
+        if (!File.Exists(PowerBackupPath))
+        {
+            var was = legacy is { Count: > 0 } ? new Dictionary<string, uint>(legacy) : new Dictionary<string, uint>();
+            if (was.Count == 0)
+                foreach (var (sub, name) in PowerSettings)
+                    if (QueryAc(sub, name) is uint v) was[$"{sub} {name}"] = v;
+            File.WriteAllText(PowerBackupPath, System.Text.Json.JsonSerializer.Serialize(was));
+        }
+        legacy?.Clear();
+        int p = 0;
+        p |= Run("powercfg", "/change standby-timeout-ac 0");
+        p |= Run("powercfg", "/change hibernate-timeout-ac 0");
+        p |= Run("powercfg", "/change monitor-timeout-ac 1");
+        p |= Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0");
+        p |= Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_SLEEP HYBRIDSLEEP 0");
+        Run("powercfg", "/setactive SCHEME_CURRENT");
+        L(p == 0 ? "✔ Питание: от сети не засыпает, закрытие крышки ничего не делает, экран гаснет через 1 мин"
+                 : "⚠ Питание: часть настроек не применилась");
+    }
+
+    /// <summary>Puts sleep/lid/screen back — unless the other module still needs the computer awake.</summary>
+    internal static void UndoNoSleep(StringBuilder log, string otherTask)
+    {
+        if (!File.Exists(PowerBackupPath)) return;
+        if (TaskExists(otherTask)) { log.AppendLine("ℹ Питание: оставлено «не засыпать» — другой модуль NetBond ещё работает"); return; }
+        try
+        {
+            var was = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, uint>>(File.ReadAllText(PowerBackupPath)) ?? new();
+            foreach (var (key, v) in was)
+            {
+                var parts = key.Split(' ');
+                Run("powercfg", $"/setacvalueindex SCHEME_CURRENT {parts[0]} {parts[1]} {v}");
+            }
+            Run("powercfg", "/setactive SCHEME_CURRENT");
+            log.AppendLine("✔ Питание: сон, экран и крышка — как было до NetBond");
+        }
+        catch { }
+        try { File.Delete(PowerBackupPath); } catch { }
+    }
+
+    internal static string RunOut(string exe, string args)
     {
         try
         {
@@ -274,7 +330,7 @@ static class ServerService
         catch { return ""; }
     }
 
-    static int Run(string exe, string args)
+    internal static int Run(string exe, string args)
     {
         try
         {

@@ -91,7 +91,7 @@ sealed class ServerTab : TabPage
             _cfg.Invites.Clear();
             _cfg.PairCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10_000_000, 99_999_999).ToString();
             SaveConfig();
-            _log("Доступ к боту сброшен. Новый код: " + _cfg.PairCode);
+            _log("Доступ к боту сброшен. Новый код — ниже на этой вкладке.");
             Tick();
         };
         _btnExport.Click += (_, _) => Export();

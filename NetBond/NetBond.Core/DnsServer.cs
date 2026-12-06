@@ -30,10 +30,27 @@ public sealed class DnsServer : IDisposable
     public int Port { get; }
     public List<string> BoundTo { get; } = new();
 
+    /// <summary>Where allowed questions go; null = public DNS servers without encryption.</summary>
+    public Func<byte[], Task<byte[]?>>? Upstream;
+    bool _anyBound;
+    readonly HashSet<string> _bound = new();
+
     public DnsServer(int port, Func<IPAddress, string, DnsVerdict> decide, Action<string> log)
     {
         Port = port; _decide = decide; _log = log;
     }
+
+    /// <summary>A new network appeared (e.g. the Wi-Fi hotspot was switched on): listen on it too.</summary>
+    public void BindNewAddresses()
+    {
+        if (_anyBound || _cts.IsCancellationRequested) return;
+        foreach (var a in LocalAddresses())
+            if (!_bound.Contains(a.ToString()) && TryBind(a)) _log("DNS: слушаю ещё и " + a);
+    }
+
+    public bool ListensOn(string ip) => _anyBound || _bound.Contains(ip);
+
+    public void ClearCache() => _cache.Clear();
 
     public void Start()
     {
@@ -80,6 +97,7 @@ public sealed class DnsServer : IDisposable
             return false;
         }
         _udp.Add(s); _tcp.Add(t);
+        if (a.Equals(IPAddress.Any)) _anyBound = true; else _bound.Add(a.ToString());
         BoundTo.Add(a.Equals(IPAddress.Any) ? "все адреса" : a.ToString());
         _ = Task.Run(() => UdpLoop(s));
         _ = Task.Run(() => TcpLoop(t));
@@ -164,8 +182,13 @@ public sealed class DnsServer : IDisposable
             copy[0] = q[0]; copy[1] = q[1];
             return copy;
         }
-        var resp = await Forward(q, tcp);
-        if (resp == null && tcp) resp = await Forward(q, false); // some networks block DNS over TCP
+        byte[]? resp;
+        if (Upstream != null) resp = await Upstream(q);
+        else
+        {
+            resp = await ForwardPlain(q, tcp);
+            if (resp == null && tcp) resp = await ForwardPlain(q, false); // some networks block DNS over TCP
+        }
         if (resp == null) return Error(q, 2); // SERVFAIL
         int ttl = MinTtl(resp);
         if (ttl > 0)
@@ -173,10 +196,21 @@ public sealed class DnsServer : IDisposable
             if (_cache.Count > 20_000) _cache.Clear();
             _cache[key] = (resp, now + Math.Clamp(ttl, 5, 600) * 1000L);
         }
+        // too big for UDP (answers from DNS-over-HTTPS can be): tell the device to ask again over TCP
+        if (!tcp && resp.Length > 1232)
+        {
+            var t = new byte[qEnd];
+            Array.Copy(resp, t, Math.Min(qEnd, resp.Length));
+            Array.Copy(q, 4, t, 4, qEnd - 4);
+            t[2] = (byte)(resp[2] | 0x02);
+            t[6] = t[7] = t[8] = t[9] = t[10] = t[11] = 0;
+            return t;
+        }
         return resp;
     }
 
-    static async Task<byte[]?> Forward(byte[] q, bool tcp)
+    /// <summary>Asks public DNS servers directly (not encrypted).</summary>
+    public static async Task<byte[]?> ForwardPlain(byte[] q, bool tcp)
     {
         foreach (var up in Upstreams)
         {
@@ -233,6 +267,44 @@ public sealed class DnsServer : IDisposable
             BinaryPrimitives.WriteUInt16BigEndian(r.AsSpan(p), (ushort)rdlen); // address all zeros
         }
         return r;
+    }
+
+    /// <summary>A DNS question for name/type.</summary>
+    public static byte[] BuildQuery(string name, ushort type)
+    {
+        var ms = new MemoryStream();
+        var id = (ushort)Random.Shared.Next(1, 65535);
+        ms.Write(new byte[] { (byte)(id >> 8), (byte)id, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0 });
+        foreach (var part in name.TrimEnd('.').Split('.'))
+        {
+            var b = Encoding.ASCII.GetBytes(part);
+            ms.WriteByte((byte)b.Length);
+            ms.Write(b);
+        }
+        ms.Write(new byte[] { 0, (byte)(type >> 8), (byte)type, 0, 1 });
+        return ms.ToArray();
+    }
+
+    /// <summary>IPv4 addresses in an answer.</summary>
+    public static List<IPAddress> ReadA(byte[] r)
+    {
+        var list = new List<IPAddress>();
+        try
+        {
+            int qd = BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(4)), an = BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(6));
+            int pos = 12;
+            for (int i = 0; i < qd; i++) { if (!SkipName(r, ref pos)) return list; pos += 4; }
+            for (int i = 0; i < an; i++)
+            {
+                if (!SkipName(r, ref pos) || pos + 10 > r.Length) break;
+                ushort type = BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(pos));
+                int len = BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(pos + 8));
+                if (type == 1 && len == 4 && pos + 14 <= r.Length) list.Add(new IPAddress(r.AsSpan(pos + 10, 4)));
+                pos += 10 + len;
+            }
+        }
+        catch { }
+        return list;
     }
 
     static byte[] Error(byte[] q, int rcode)

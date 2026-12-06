@@ -22,7 +22,7 @@ public sealed class BotReply
 public sealed record BotMedia(string FileId, string FileName, long Size, string Kind);
 
 /// <summary>One incoming message or button press.</summary>
-public sealed record BotUpdate(long Chat, string Text, bool IsButton, string FromName, BotMedia? Media);
+public sealed record BotUpdate(long Chat, string Text, bool IsButton, string FromName, BotMedia? Media, long MessageId = 0);
 
 /// <summary>Minimal Telegram bot (long polling): messages, buttons, files.</summary>
 public sealed class TelegramBot
@@ -110,7 +110,8 @@ public sealed class TelegramBot
             var chat = cb.GetProperty("message").GetProperty("chat").GetProperty("id").GetInt64();
             var id = cb.GetProperty("id").GetString();
             _ = _http.PostAsync(Url("answerCallbackQuery"), Json(new { callback_query_id = id }), ct);
-            return new BotUpdate(chat, data, true, Name(cb), null);
+            long mid = cb.GetProperty("message").TryGetProperty("message_id", out var mi) ? mi.GetInt64() : 0;
+            return new BotUpdate(chat, data, true, Name(cb), null, mid);
         }
         if (!u.TryGetProperty("message", out var m)) return null;
         long c = m.GetProperty("chat").GetProperty("id").GetInt64();
@@ -133,7 +134,7 @@ public sealed class TelegramBot
                 }
         }
         if (media == null && text.Length == 0) return null;
-        return new BotUpdate(c, text, false, Name(m), media);
+        return new BotUpdate(c, text, false, Name(m), media, m.TryGetProperty("message_id", out var msgId) ? msgId.GetInt64() : 0);
     }
 
     static long Size(JsonElement f) => f.TryGetProperty("file_size", out var s) ? s.GetInt64() : 0;
@@ -146,7 +147,48 @@ public sealed class TelegramBot
         return n;
     }
 
-    public async Task SendAsync(long chat, BotReply reply, CancellationToken ct = default)
+    /// <summary>Sends a message; returns its id (to edit or delete it later), or null.</summary>
+    public async Task<long?> SendAsync(long chat, BotReply reply, CancellationToken ct = default)
+    {
+        object? markup = Markup(reply);
+        try
+        {
+            object body = markup == null
+                ? new { chat_id = chat, text = reply.Text, disable_web_page_preview = true }
+                : new { chat_id = chat, text = reply.Text, disable_web_page_preview = true, reply_markup = markup };
+            using var r = await _http.PostAsync(Url("sendMessage"), Json(body), ct);
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.TryGetProperty("result", out var res) && res.ValueKind == JsonValueKind.Object && res.TryGetProperty("message_id", out var id))
+                return id.GetInt64();
+            return null;
+        }
+        catch (Exception ex) { _log("Telegram: не отправлено: " + ex.Message); return null; }
+    }
+
+    /// <summary>Replaces the text and buttons of a message the bot sent. false = could not (too old, deleted).</summary>
+    public async Task<bool> EditAsync(long chat, long messageId, BotReply reply, CancellationToken ct = default)
+    {
+        try
+        {
+            var markup = Markup(reply) ?? new { inline_keyboard = Array.Empty<object>() };
+            var body = new { chat_id = chat, message_id = messageId, text = reply.Text, disable_web_page_preview = true, reply_markup = markup };
+            using var r = await _http.PostAsync(Url("editMessageText"), Json(body), ct);
+            var text = await r.Content.ReadAsStringAsync(ct);
+            return r.IsSuccessStatusCode || text.Contains("message is not modified");
+        }
+        catch { return false; }
+    }
+
+    public async Task DeleteAsync(long chat, long messageId, CancellationToken ct = default)
+    {
+        try { using var r = await _http.PostAsync(Url("deleteMessage"), Json(new { chat_id = chat, message_id = messageId }), ct); }
+        catch { }
+    }
+
+    /// <summary>Commands shown in Telegram's menu button; null = the server bot's.</summary>
+    public (string command, string description)[]? Commands;
+
+    static object? Markup(BotReply reply)
     {
         object? markup = null;
         if (reply.Inline is { Count: > 0 })
@@ -155,14 +197,7 @@ public sealed class TelegramBot
             markup = new { keyboard = reply.Keyboard.Select(row => row.Select(l => new { text = l }).ToArray()).ToArray(), resize_keyboard = true, is_persistent = true };
         else if (reply.RemoveKeyboard)
             markup = new { remove_keyboard = true };
-        try
-        {
-            object body = markup == null
-                ? new { chat_id = chat, text = reply.Text, disable_web_page_preview = true }
-                : new { chat_id = chat, text = reply.Text, disable_web_page_preview = true, reply_markup = markup };
-            using var r = await _http.PostAsync(Url("sendMessage"), Json(body), ct);
-        }
-        catch (Exception ex) { _log("Telegram: не отправлено: " + ex.Message); }
+        return markup;
     }
 
     /// <summary>Downloads a file someone sent (max 20 MB, a Telegram limit for bots).</summary>
@@ -218,12 +253,8 @@ public sealed class TelegramBot
 
     async Task SetCommands(CancellationToken ct)
     {
-        var cmds = new object[]
-        {
-            new { command = "menu", description = "Показать кнопки" },
-            new { command = "status", description = "Состояние сервера" },
-            new { command = "photos", description = "Мои фото" },
-        };
+        var cmds = (Commands ?? new[] { ("menu", "Показать кнопки"), ("status", "Состояние сервера"), ("photos", "Мои фото") })
+            .Select(c => (object)new { command = c.command, description = c.description }).ToArray();
         try { using var r = await _http.PostAsync(Url("setMyCommands"), Json(new { commands = cmds }), ct); } catch { }
     }
 }

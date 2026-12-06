@@ -35,7 +35,7 @@ public sealed class CloudServer : IDisposable
 
     public string CertFingerprint => _cert.GetCertHashString(HashAlgorithmName.SHA256);
 
-    static X509Certificate2 LoadOrCreateCert(string path)
+    internal static X509Certificate2 LoadOrCreateCert(string path)
     {
         if (File.Exists(path))
         {
@@ -280,7 +280,7 @@ public sealed class CloudServer : IDisposable
 
     // ------------------------------------------------------------------ tiny HTTP/1.1
 
-    sealed class HttpReq
+    internal sealed class HttpReq
     {
         public string Method = "", Path = "", Version = "";
         public Dictionary<string, string> Headers = new(StringComparer.OrdinalIgnoreCase);
@@ -311,7 +311,7 @@ public sealed class CloudServer : IDisposable
         public Task SkipBodyAsync(HttpConn c) => CopyBodyAsync(c, Stream.Null);
     }
 
-    sealed class HttpConn
+    internal sealed class HttpConn
     {
         readonly Stream _s;
         readonly byte[] _buf = new byte[64 * 1024];

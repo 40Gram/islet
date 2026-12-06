@@ -8,6 +8,29 @@ using NetBond;
 //   netbond-server remove-key NAME take it away
 //   netbond-server keys            list keys
 
+if (args.Length > 1 && args[0] == "router-password")
+{
+    // password of the router's settings web page (only its hash is stored)
+    var rPath = args.Length > 2 ? args[2] : Path.Combine(AppContext.BaseDirectory, "router.json");
+    var rc = RouterConfig.Load(rPath);
+    rc.WebPasswordHash = RouterConfig.HashPassword(args[1]);
+    rc.Save(rPath);
+    Console.WriteLine("Пароль веб-страницы роутера сохранён.");
+    return 0;
+}
+if (args.Length > 0 && args[0] == "router")
+{
+    // the home router alone (DNS, lists, bot, web page) — on Linux there is no hotspot / Wi-Fi switching
+    var rPath = args.Length > 1 ? args[1] : Path.Combine(AppContext.BaseDirectory, "router.json");
+    using var router = new RouterHost(rPath, Path.ChangeExtension(rPath, ".status.json")) { Echo = Console.WriteLine };
+    router.Start();
+    var stop = new TaskCompletionSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.TrySetResult(); };
+    AppDomain.CurrentDomain.ProcessExit += (_, _) => stop.TrySetResult();
+    await stop.Task;
+    return 0;
+}
+
 var cfgPath = Environment.GetEnvironmentVariable("NETBOND_CONFIG")
     ?? Path.Combine(AppContext.BaseDirectory, "netbond-server.json");
 ServerConfig cfg;

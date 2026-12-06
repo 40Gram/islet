@@ -21,6 +21,9 @@ public interface IVpnBackend
 public sealed partial class ServerHost
 {
     public IVpnBackend? Vpn;
+    /// <summary>True while the home router (its own module) runs on this computer: it owns port 53 and the ad blocking then.</summary>
+    public Func<bool>? DnsOwnedElsewhere;
+    bool _dnsYielded;
 
     DnsServer? _dns;
     Blocklists? _lists;
@@ -60,14 +63,8 @@ public sealed partial class ServerHost
             _lists = new Blocklists(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_cfgPath))!, "blocklists"), Log);
             _lists.LoadFromDisk();
             _ = Task.Run(() => Loop(ct, 6 * 3600_000, () => _lists.RefreshAsync()));
-            try
-            {
-                _dns = new DnsServer(53, Decide, Log);
-                _dns.Answered += Counted;
-                _dns.Start();
-                Log("Блокировщик рекламы (DNS) работает: " + string.Join(", ", _dns.BoundTo));
-            }
-            catch (Exception ex) { Log("Блокировщик рекламы не запустился: " + ex.Message); _dns = null; }
+            SyncDns(true);
+            _ = Task.Run(() => Loop(ct, 10_000, () => { SyncDns(false); return Task.CompletedTask; }));
         }
         try { if (File.Exists(NetHistoryPath)) _hist = JsonSerializer.Deserialize<NetHistory>(File.ReadAllText(NetHistoryPath)) ?? new(); } catch { }
         _ = Task.Run(() => Loop(ct, 20_000, WatchInternet));
@@ -81,6 +78,31 @@ public sealed partial class ServerHost
     }
 
     void StopNetServices() => _dns?.Dispose();
+
+    /// <summary>Runs the server's DNS unless the router module has it; hands it over / takes it back as the router starts and stops.</summary>
+    void SyncDns(bool first)
+    {
+        bool router = DnsOwnedElsewhere?.Invoke() == true;
+        if (router)
+        {
+            if (!_dnsYielded) Log("Блокировка рекламы и устройства — теперь в модуле «Роутер» (у него свой бот)");
+            _dnsYielded = true;
+            _dns?.Dispose();
+            _dns = null;
+            return;
+        }
+        if (_dns != null) return;
+        try
+        {
+            var d = new DnsServer(53, Decide, Log);
+            d.Answered += Counted;
+            d.Start();
+            _dns = d;
+            Log("Блокировщик рекламы (DNS) работает: " + string.Join(", ", d.BoundTo));
+        }
+        catch (Exception ex) { if (first || _dnsYielded) Log("Блокировщик рекламы не запустился: " + ex.Message); }
+        _dnsYielded = false;
+    }
 
     void RebuildSiteLists()
     {
@@ -313,6 +335,8 @@ public sealed partial class ServerHost
     {
         var sb = new StringBuilder();
         var now = DateTime.Now;
+        if (_dnsYielded)
+            return "🛡 Блокировкой рекламы и устройствами сейчас управляет модуль «Роутер» на этом компьютере — у него свой бот (смотрите вкладку «Роутер» в программе).";
         if (_dns == null)
         {
             sb.AppendLine("🛡 Блокировщик рекламы сейчас не работает" + (_cfg.Dns ? " — порт 53 занят другой программой (журнал покажет подробнее)." : "."));
@@ -381,6 +405,7 @@ public sealed partial class ServerHost
 
     BotReply DevicesScreen()
     {
+        if (_dnsYielded) return "👨‍👩‍👧 Устройствами и детским режимом сейчас управляет модуль «Роутер» — в его боте.";
         List<NetDevice> list;
         lock (_netLock) list = _cfg.Devices.Where(d => DateTime.Now - d.LastSeen < TimeSpan.FromDays(7) || d.Adult || d.Night || d.OffUntil > DateTime.Now)
             .OrderByDescending(d => d.LastSeen).Take(25).ToList();

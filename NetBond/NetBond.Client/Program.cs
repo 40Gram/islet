@@ -10,6 +10,10 @@ static class Program
         if (args.Length > 1 && args[0] == "--setup-server")
             return ServerService.Setup(int.Parse(args[1]), args.Length > 2 ? args[2] : "");
         if (args.Length > 0 && args[0] == "--remove-server") return ServerService.Remove();
+        // the home router module (see RouterService): separate from the server, either one or both can run
+        if (args.Length > 0 && args[0] == "--router") { RouterService.RunService(); return 0; }
+        if (args.Length > 0 && args[0] == "--setup-router") return RouterService.Setup(args.Length > 1 ? args[1] : "");
+        if (args.Length > 0 && args[0] == "--remove-router") return RouterService.Remove();
 
         using var mutex = new Mutex(true, "NetBond-single-instance", out bool first);
         if (!first)

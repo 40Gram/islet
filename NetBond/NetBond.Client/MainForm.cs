@@ -39,6 +39,7 @@ sealed class MainForm : Form
     bool _updatingList;
     CancellationTokenSource? _testCts;
     readonly ServerTab _serverTab;
+    readonly RouterTab _routerTab;
     bool _startHidden;
 
     public MainForm(bool startHidden = false)
@@ -54,6 +55,7 @@ sealed class MainForm : Form
         _engine = new ClientEngine(_o);
         _engine.Log += s => BeginInvokeSafe(() => AddLog(s));
         _serverTab = new ServerTab(s => BeginInvokeSafe(() => AddLog(s)));
+        _routerTab = new RouterTab(s => BeginInvokeSafe(() => AddLog(s)));
         BuildLayout();
         Dpi.FillLastColumn(_lv);
         Dpi.Apply(this, DeviceDpi / 96f);
@@ -100,6 +102,7 @@ sealed class MainForm : Form
         var pageClient = new TabPage("Объединение (телефоны)") { Padding = new Padding(6) };
         tabs.TabPages.Add(pageClient);
         tabs.TabPages.Add(_serverTab);
+        tabs.TabPages.Add(_routerTab);
         outer.Controls.Add(tabs);
         outer.Controls.Add(_log);
 
