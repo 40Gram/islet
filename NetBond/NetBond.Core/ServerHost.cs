@@ -149,7 +149,7 @@ public sealed partial class ServerHost : IDisposable
         if (n.CloudDir != _cfg.CloudDir) { _cfg.CloudDir = n.CloudDir; Log("Папка облака: " + CloudRoot); }
         _cfg.Upnp = n.Upnp;
         _cfg.AllowPrivateTargets = n.AllowPrivateTargets;
-        if (!string.IsNullOrEmpty(n.PairCode)) _cfg.PairCode = n.PairCode;
+        if (!string.IsNullOrEmpty(n.PairCode) && n.PairCode != _cfg.PairCode) { _cfg.PairCode = n.PairCode; _pairTries.Clear(); }
         _server.UpdateKeys();
         Log("Настройки обновлены");
         if (tokenChanged) RestartBot();

@@ -91,6 +91,8 @@ public sealed partial class ServerHost
         {
             int tries = _pairTries.GetValueOrDefault(chat);
             if (tries >= 5) return null; // too many wrong codes: ignore this chat
+            // the code typed on its own (without /start) works too
+            if (cmd != "/start" && text.Length == 8 && text.All(char.IsDigit)) { arg = text; cmd = "/start"; }
             if (cmd == "/start" && arg.Length > 0)
             {
                 bool full;
@@ -108,7 +110,10 @@ public sealed partial class ServerHost
                     ? "✅ Готово, у вас полный доступ к серверу. Пользуйтесь кнопками внизу 👇\n\n📷 Отправьте сюда фото или видео — они сохранятся в ваше облако."
                     : "✅ Готово! Вам открыто облако и статус сервера.\n\n📷 Отправьте сюда фото или видео — они сохранятся в ваше облако. «📲 Автозагрузка» — чтобы фото с телефона сохранялись сами.";
             }
-            return "🔒 Это частный сервер. Попросите у владельца ссылку-приглашение.";
+            return _cfg.BotUsers.Any(u => u.Full)
+                ? "🔒 Это частный сервер. Попросите у владельца ссылку-приглашение."
+                : "🔒 Это частный сервер.\n\nЕсли он ваш: на компьютере-сервере откройте NetBond → вкладка «Сервер» → под токеном бота написан код. " +
+                  "Отправьте сюда этот код (8 цифр) — или отсканируйте телефоном QR-код там же.";
         }
 
         if (user.Name is "владелец" or "user" && upd.FromName.Length > 0) { user.Name = upd.FromName; SaveConfig(); }

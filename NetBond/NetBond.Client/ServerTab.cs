@@ -26,7 +26,11 @@ sealed class ServerTab : TabPage
 
     readonly TextBox _txtToken = new() { Width = 360, UseSystemPasswordChar = true, PlaceholderText = "токен от @BotFather" };
     readonly Button _btnSaveToken = new() { Text = "Сохранить", AutoSize = true };
-    readonly Label _lblPair = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+    readonly Label _lblPair = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+    readonly Button _btnQr = new() { Text = "📱 QR-код для телефона", AutoSize = true };
+    readonly Button _btnResetBot = new() { Text = "Сбросить доступ к боту", AutoSize = true };
+    string? _botUsername;
+    string _botUsernameFor = "";
     readonly TextBox _txtCloud = new() { Width = 360, ReadOnly = true };
     readonly Button _btnCloud = new() { Text = "Выбрать папку…", AutoSize = true };
     readonly LinkLabel _lnkHowto = new() { Text = "Как создать бота", AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
@@ -76,6 +80,20 @@ sealed class ServerTab : TabPage
             _txtCloud.Text = _cfg.CloudDir;
             _log("Папка облака: " + _cfg.CloudDir + " (уже сохранённые фото остались в старой папке)");
         };
+        _btnQr.Click += (_, _) => ShowQr();
+        _btnResetBot.Click += (_, _) =>
+        {
+            if (MessageBox.Show(FindForm(), "Сбросить доступ к боту?\n\nВсе (и вы, и друзья) перестанут управлять ботом, старые приглашения сгорят. " +
+                "Появится новый код — отправьте его боту со своего телефона. Фото в облаке останутся.", "NetBond", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            LoadConfig();
+            _cfg.BotUsers.Clear();
+            _cfg.TelegramOwners.Clear();
+            _cfg.Invites.Clear();
+            _cfg.PairCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10_000_000, 99_999_999).ToString();
+            SaveConfig();
+            _log("Доступ к боту сброшен. Новый код: " + _cfg.PairCode);
+            Tick();
+        };
         _btnExport.Click += (_, _) => Export();
         _btnImport.Click += (_, _) => Import();
         _btnAddKey.Click += (_, _) => AddKey();
@@ -118,12 +136,13 @@ sealed class ServerTab : TabPage
 
         var gTg = new GroupBox { Text = "Telegram-бот (управление издалека)", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
         var tg = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        tg.Controls.AddRange(new Control[] { _txtToken, _btnSaveToken, _lnkHowto, _lblPair });
+        tg.Controls.AddRange(new Control[] { _txtToken, _btnSaveToken, _lnkHowto, _lblPair, _btnQr, _btnResetBot });
         gTg.Controls.Add(tg);
         var cl = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
         cl.Controls.AddRange(new Control[] { Lbl("Облако для фото — папка:"), _txtCloud, _btnCloud });
         tg.Controls.Add(cl);
-        tg.SetFlowBreak(_lblPair, true);
+        tg.SetFlowBreak(_lnkHowto, true);
+        tg.SetFlowBreak(_btnResetBot, true);
         root.Controls.Add(gTg, 0, 2);
         root.SetColumnSpan(gTg, 2);
 
@@ -249,9 +268,63 @@ sealed class ServerTab : TabPage
             }
         }
         catch { }
-        _lblPair.Text = _cfg.TelegramToken.Length == 0 ? ""
-            : _cfg.BotUsers.Count > 0 ? $"✔ Бот привязан, пользователей: {_cfg.BotUsers.Count}. Друзей приглашайте в боте: «👥 Доступ к боту»"
-            : $"Отправьте своему боту:  /start {_cfg.PairCode}";
+        bool hasToken = _cfg.TelegramToken.Length > 0, paired = _cfg.BotUsers.Any(u => u.Full);
+        _lblPair.Text = !hasToken ? ""
+            : paired ? $"✔ Бот привязан, пользователей: {_cfg.BotUsers.Count}. Друзей приглашайте в боте: «👥 Доступ к боту»"
+            : $"Код для бота: {_cfg.PairCode}  — отправьте его боту или отсканируйте QR телефоном";
+        _lblPair.ForeColor = paired ? Color.FromArgb(0, 120, 60) : Color.FromArgb(160, 60, 0);
+        _btnQr.Visible = hasToken && !paired;
+        _btnResetBot.Visible = hasToken && _cfg.BotUsers.Count > 0;
+        if (hasToken && _botUsernameFor != _cfg.TelegramToken) _ = FetchBotName(_cfg.TelegramToken);
+    }
+
+    /// <summary>The bot's @name (for the t.me link), asked from Telegram with the token.</summary>
+    async Task FetchBotName(string token)
+    {
+        _botUsernameFor = token;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var doc = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync($"https://api.telegram.org/bot{token}/getMe"));
+            _botUsername = doc.RootElement.GetProperty("result").GetProperty("username").GetString();
+        }
+        catch
+        {
+            _botUsername = null;
+            _log("Telegram: токен не подошёл или нет интернета — проверьте токен бота");
+        }
+    }
+
+    void ShowQr()
+    {
+        if (_botUsername == null)
+        {
+            MessageBox.Show(FindForm(), $"Не удалось узнать имя бота (проверьте токен и интернет).\n\nОткройте бота в Telegram и отправьте ему код: {_cfg.PairCode}", "NetBond");
+            return;
+        }
+        var link = $"https://t.me/{_botUsername}?start={_cfg.PairCode}";
+        byte[] png;
+        using (var gen = new QRCoder.QRCodeGenerator())
+        using (var data = gen.CreateQrCode(link, QRCoder.QRCodeGenerator.ECCLevel.M))
+            png = new QRCoder.PngByteQRCode(data).GetGraphic(10);
+        using var ms = new MemoryStream(png);
+        using var img = Image.FromStream(ms);
+        using var f = new Form
+        {
+            Text = "Привязать бота к телефону", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Font,
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false,
+        };
+        var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Padding = new Padding(12), WrapContents = false };
+        flow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(420, 0), Text = "Наведите камеру телефона на QR-код → откроется ваш бот в Telegram → нажмите «Старт». Готово, бот ваш." });
+        int side = (int)(320 * DeviceDpi / 96f);
+        flow.Controls.Add(new PictureBox { Image = img, SizeMode = PictureBoxSizeMode.Zoom, Width = side, Height = side });
+        var ll = new LinkLabel { AutoSize = true, Text = link };
+        ll.LinkClicked += (_, _) => { try { Clipboard.SetText(link); ll.Text = "Ссылка скопирована"; } catch { } };
+        flow.Controls.Add(ll);
+        flow.Controls.Add(new Label { AutoSize = true, Text = $"Или отправьте боту код: {_cfg.PairCode}" });
+        f.Controls.Add(flow);
+        f.ShowDialog(FindForm());
+        Tick();
     }
 
     /// <summary>Save keys, bot token and owners to a file — to move the server to another computer.</summary>
