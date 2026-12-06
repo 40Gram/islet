@@ -26,7 +26,7 @@ sealed class ServerTab : TabPage
 
     readonly TextBox _txtToken = new() { Width = 360, UseSystemPasswordChar = true, PlaceholderText = "токен от @BotFather" };
     readonly Button _btnSaveToken = new() { Text = "Сохранить", AutoSize = true };
-    readonly Label _lblPair = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+    readonly Label _lblPair = new() { AutoSize = true, MaximumSize = new Size(820, 0), Padding = new Padding(0, 6, 0, 4), Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
     readonly Button _btnQr = new() { Text = "📱 QR-код для телефона", AutoSize = true };
     readonly Button _btnResetBot = new() { Text = "Сбросить доступ к боту", AutoSize = true };
     string? _botUsername;
@@ -134,15 +134,23 @@ sealed class ServerTab : TabPage
         root.Controls.Add(info, 0, 1);
         root.SetColumnSpan(info, 2);
 
-        var gTg = new GroupBox { Text = "Telegram-бот (управление издалека)", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
-        var tg = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        tg.Controls.AddRange(new Control[] { _txtToken, _btnSaveToken, _lnkHowto, _lblPair, _btnQr, _btnResetBot });
-        gTg.Controls.Add(tg);
-        var cl = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-        cl.Controls.AddRange(new Control[] { Lbl("Облако для фото — папка:"), _txtCloud, _btnCloud });
-        tg.Controls.Add(cl);
-        tg.SetFlowBreak(_lnkHowto, true);
-        tg.SetFlowBreak(_btnResetBot, true);
+        // Telegram + cloud: rows that each size themselves (a GroupBox around wrapping rows cut them off on scaled screens)
+        var gTg = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, 6, 0, 6) };
+        var tgTitle = new Label { Text = "Telegram-бот (управление издалека)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Padding = new Padding(0, 4, 0, 2) };
+        FlowLayoutPanel Row(params Control[] cs)
+        {
+            var r = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            r.Controls.AddRange(cs);
+            return r;
+        }
+        gTg.Controls.AddRange(new Control[]
+        {
+            tgTitle,
+            Row(_txtToken, _btnSaveToken, _lnkHowto),
+            Row(_lblPair),
+            Row(_btnQr, _btnResetBot),
+            Row(new Label { Text = "Облако для фото — папка:", AutoSize = true, Padding = new Padding(0, 7, 0, 0) }, _txtCloud, _btnCloud),
+        });
         root.Controls.Add(gTg, 0, 2);
         root.SetColumnSpan(gTg, 2);
 
