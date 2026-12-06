@@ -37,7 +37,7 @@ public static class PortTools
     public sealed record UpnpResult(bool Ok, string Message, string? RouterExternalIp);
 
     /// <summary>Asks the router (UPnP) to forward TCP <paramref name="port"/> to this computer.</summary>
-    public static async Task<UpnpResult> ForwardPortAsync(int port, string description = "NetBond")
+    public static async Task<UpnpResult> ForwardPortAsync(int port, string description = "NetBond", string proto = "TCP")
     {
         var gw = await DiscoverAsync();
         if (gw == null)
@@ -54,7 +54,7 @@ public static class PortTools
         {
             await Soap(controlUrl, serviceType, "AddPortMapping",
                 "<NewRemoteHost></NewRemoteHost>" +
-                $"<NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol>" +
+                $"<NewExternalPort>{port}</NewExternalPort><NewProtocol>{proto}</NewProtocol>" +
                 $"<NewInternalPort>{port}</NewInternalPort><NewInternalClient>{localIp}</NewInternalClient>" +
                 "<NewEnabled>1</NewEnabled>" +
                 $"<NewPortMappingDescription>{description}</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>");
@@ -67,14 +67,14 @@ public static class PortTools
     }
 
     /// <summary>Asks the router to stop forwarding TCP <paramref name="port"/> (when the server is switched off).</summary>
-    public static async Task<bool> RemoveForwardAsync(int port)
+    public static async Task<bool> RemoveForwardAsync(int port, string proto = "TCP")
     {
         var gw = await DiscoverAsync();
         if (gw == null) return false;
         try
         {
             await Soap(gw.Value.controlUrl, gw.Value.serviceType, "DeletePortMapping",
-                $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol>");
+                $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{proto}</NewProtocol>");
             return true;
         }
         catch { return false; }

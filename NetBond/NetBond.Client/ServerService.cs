@@ -25,6 +25,9 @@ static class ServerService
         public Dictionary<string, uint> Power { get; set; } = new();
         public bool AsusBattery { get; set; }
         public List<int> Ports { get; set; } = new();
+        public List<int> UdpPorts { get; set; } = new();
+        /// <summary>VPN set up: "netnat" or "ics" (what to undo), empty = no VPN.</summary>
+        public string Vpn { get; set; } = "";
     }
 
     // power settings the server changes: (subgroup, setting)
@@ -53,9 +56,11 @@ static class ServerService
     static void UndoSystemChanges(StringBuilder log)
     {
         Run("netsh", "advfirewall firewall delete rule name=\"NetBond server\"");
+        Run("netsh", "advfirewall firewall delete rule name=\"NetBond DNS\"");
         log.AppendLine("✔ Брандмауэр: порты NetBond закрыты");
         var b = LoadBackup();
         if (b == null) return;
+        if (b.Vpn.Length > 0) WireGuard.Undo(b.Vpn, s => log.AppendLine(s));
         if (b.Power.Count > 0)
         {
             foreach (var (key, v) in b.Power)
@@ -77,6 +82,8 @@ static class ServerService
             bool ok = true;
             foreach (var port in b.Ports)
                 try { var t = PortTools.RemoveForwardAsync(port); ok &= t.Wait(10_000) && t.Result; } catch { ok = false; }
+            foreach (var port in b.UdpPorts)
+                try { PortTools.RemoveForwardAsync(port, "UDP").Wait(10_000); } catch { }
             log.AppendLine(ok ? "✔ Роутер: проброс портов убран" : "ℹ Роутер: проброс портов убрать не получилось (не страшно)");
         }
         try { File.Delete(BackupPath); } catch { }
@@ -120,6 +127,7 @@ static class ServerService
             try { File.Delete(StatusPath); } catch { }
             Environment.Exit(0);
         };
+        host.Vpn = new WireGuard.Backend(() => host.Config);
         host.Start();
         // tell the owners when mains power goes away / comes back
         bool? lastAc = Power().ac;
@@ -185,6 +193,18 @@ static class ServerService
             Run("powercfg", "/setactive SCHEME_CURRENT");
             L(p == 0 ? "✔ Питание: от сети не засыпает, закрытие крышки ничего не делает, экран гаснет через 1 мин"
                      : "⚠ Питание: часть настроек не применилась");
+
+            // home network: DNS ad blocker (only from the home network and the VPN)
+            Run("netsh", "advfirewall firewall delete rule name=\"NetBond DNS\"");
+            foreach (var proto in new[] { "UDP", "TCP" })
+                Run("netsh", $"advfirewall firewall add rule name=\"NetBond DNS\" dir=in action=allow protocol={proto} localport=53 remoteip=localsubnet,10.77.0.0/24,192.168.137.0/24 profile=any");
+            L("✔ Блокировщик рекламы: DNS-сервер для домашней сети разрешён в брандмауэре");
+
+            // VPN
+            var nat = WireGuard.Setup(cfg, L);
+            if (nat != null) { backup.Vpn = nat; backup.UdpPorts = new List<int> { cfg.Vpn.Port }; }
+            cfg.Save(ConfigPath);
+            SaveBackup(backup);
 
             var bat = BatteryLimit();
             L(bat);

@@ -18,6 +18,11 @@ public sealed class ServerStatus
     public string? Platform { get; set; }
     public bool TelegramOn { get; set; }
     public List<string> Log { get; set; } = new();
+    /// <summary>Home network: DNS ad blocker running, address to type into the router, VPN state.</summary>
+    public bool DnsOn { get; set; }
+    public string? LanIp { get; set; }
+    public string? Vpn { get; set; }
+    public bool InternetDown { get; set; }
 }
 
 /// <summary>
@@ -83,8 +88,12 @@ public sealed partial class ServerHost : IDisposable
 
     void SaveConfig()
     {
-        _cfg.Save(_cfgPath);
-        _cfgTime = File.GetLastWriteTimeUtc(_cfgPath);
+        // the DNS part saves the device list from other threads
+        lock (_netLock)
+        {
+            _cfg.Save(_cfgPath);
+            _cfgTime = File.GetLastWriteTimeUtc(_cfgPath);
+        }
     }
 
     string CloudRoot => _cfg.CloudDir.Length > 0 ? _cfg.CloudDir
@@ -109,6 +118,7 @@ public sealed partial class ServerHost : IDisposable
         _ = Task.Run(() => Loop(ct, 3000, WriteStatus));
         _ = Task.Run(() => Loop(ct, 5 * 60_000, WatchIp));
         _ = Task.Run(() => Loop(ct, 20 * 60_000, RefreshUpnp));
+        StartNetServices(ct);
         RestartBot();
     }
 
@@ -164,6 +174,7 @@ public sealed partial class ServerHost : IDisposable
         if (!_cfg.Upnp) return;
         var r = await PortTools.ForwardPortAsync(_cfg.Port);
         if (r.Ok && _cfg.Cloud) await PortTools.ForwardPortAsync(_cfg.CloudPortOrDefault, "NetBond cloud");
+        if (r.Ok && Vpn != null && _cfg.Vpn.ServerPublic.Length > 0) await PortTools.ForwardPortAsync(_cfg.Vpn.Port, "NetBond VPN", "UDP");
         _grey = r.RouterExternalIp != null && PortTools.IsGrey(r.RouterExternalIp);
         var msg = r.Message + (_grey ? $" ⚠ У провайдера «серый» IP ({r.RouterExternalIp}) — попросите «белый»." : "");
         if (msg != _upnp) Log(msg);
@@ -181,6 +192,8 @@ public sealed partial class ServerHost : IDisposable
             Time = DateTime.UtcNow, Started = _started, Port = _cfg.Port, PublicIp = _publicIp, GreyIp = _grey,
             UpnpResult = _upnp, Mbps = _mbps, Clients = _server.Clients(), Platform = PlatformStatus?.Invoke(),
             TelegramOn = _bot != null,
+            DnsOn = _dns != null, LanIp = LanIp(), InternetDown = _downSince != null,
+            Vpn = Vpn == null ? null : Vpn.Problem ?? $"работает, устройств: {_cfg.Vpn.Peers.Count}",
         };
         lock (_log) st.Log = _log.TakeLast(60).ToList();
         var tmp = _statusPath + ".tmp";
@@ -192,6 +205,7 @@ public sealed partial class ServerHost : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
+        StopNetServices();
         _cloud?.Dispose();
         _server.Dispose();
     }

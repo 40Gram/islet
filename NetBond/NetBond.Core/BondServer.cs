@@ -36,6 +36,20 @@ public sealed class ServerConfig
     public int CloudPort { get; set; }
     public int CloudPortOrDefault => CloudPort > 0 ? CloudPort : Port + 1;
 
+    /// <summary>DNS server for the home network: ad blocking and parental control.</summary>
+    public bool Dns { get; set; } = true;
+    public bool AdBlock { get; set; } = true;
+    public DateTime AdBlockPausedUntil { get; set; }
+    /// <summary>Sites blocked / always allowed for everyone.</summary>
+    public List<string> BlockSites { get; set; } = new();
+    public List<string> AllowSites { get; set; } = new();
+    /// <summary>Phones, TVs and computers seen on the home network (parental control rules).</summary>
+    public List<NetDevice> Devices { get; set; } = new();
+    /// <summary>Watch the home internet: tell when it went down, check speed every few hours.</summary>
+    public bool Monitor { get; set; } = true;
+    public bool SpeedChecks { get; set; } = true;
+    public VpnConfig Vpn { get; set; } = new();
+
     static readonly JsonSerializerOptions J = new() { WriteIndented = true };
 
     public static ServerConfig Load(string path)
@@ -58,6 +72,53 @@ public sealed class ServerConfig
         Keys.Add(k);
         return k;
     }
+}
+
+public sealed class NetDevice
+{
+    /// <summary>MAC address (12 hex digits) or "ip:..." when the MAC is not known.</summary>
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public DateTime FirstSeen { get; set; }
+    public DateTime LastSeen { get; set; }
+    /// <summary>Block adult sites on this device.</summary>
+    public bool Adult { get; set; }
+    /// <summary>No internet at night: hours from..to (local time); Night = false: off.</summary>
+    public bool Night { get; set; }
+    public int NightFrom { get; set; } = 23;
+    public int NightTo { get; set; } = 7;
+    /// <summary>Internet switched off until this time (DateTime.MaxValue = until switched on).</summary>
+    public DateTime OffUntil { get; set; }
+
+    public bool IsOff(DateTime now)
+    {
+        if (OffUntil > now) return true;
+        if (!Night) return false;
+        int h = now.Hour;
+        return NightFrom <= NightTo ? h >= NightFrom && h < NightTo : h >= NightFrom || h < NightTo;
+    }
+}
+
+/// <summary>VPN (WireGuard): phones and laptops reach the internet through the home connection.</summary>
+public sealed class VpnConfig
+{
+    public int Port { get; set; } = 51820;
+    public string ServerPrivate { get; set; } = "";
+    public string ServerPublic { get; set; } = "";
+    /// <summary>First three numbers of the VPN network, e.g. "10.77.0".</summary>
+    public string Subnet { get; set; } = "10.77.0";
+    /// <summary>How the traffic gets out: "netnat" or "ics" (Windows connection sharing).</summary>
+    public string Nat { get; set; } = "";
+    public List<VpnPeer> Peers { get; set; } = new();
+}
+
+public sealed class VpnPeer
+{
+    public string Name { get; set; } = "";
+    public string Public { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public DateTime Created { get; set; }
 }
 
 public sealed class BotUser

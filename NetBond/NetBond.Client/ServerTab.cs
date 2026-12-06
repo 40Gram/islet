@@ -216,6 +216,9 @@ sealed class ServerTab : TabPage
             if (s.UpnpResult != null) lines.Add("Роутер: " + s.UpnpResult);
             if (s.Platform != null) lines.Add(s.Platform);
             lines.Add(s.TelegramOn ? "Telegram-бот: включён" : "Telegram-бот: не настроен");
+            lines.Add(s.DnsOn ? $"Блокировщик рекламы: работает. Чтобы включить для всего дома — в роутере укажите DNS: {s.LanIp}" : "Блокировщик рекламы: не работает (смотрите журнал)");
+            if (s.Vpn != null) lines.Add("VPN: " + s.Vpn);
+            if (s.InternetDown) lines.Add("⚠ Домашний интернет сейчас не работает");
             _lblInfo.Text = string.Join(Environment.NewLine, lines);
 
             _lvClients.BeginUpdate();

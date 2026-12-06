@@ -11,7 +11,8 @@ public sealed partial class ServerHost
         BAuto = "📲 Автозагрузка", BIp = "🌐 Адрес", BLog = "📜 Журнал", BReboot = "🔄 Перезагрузить", BOff = "⏹ Выключить сервер";
     static readonly string[][] FullMenu =
     {
-        new[] { BStatus, BPhotos }, new[] { BKeys, BUsers }, new[] { BAuto, BIp }, new[] { BLog, BReboot }, new[] { BOff },
+        new[] { BStatus, BPhotos }, new[] { BBlock, BDevices }, new[] { BVpn, BNet },
+        new[] { BKeys, BUsers }, new[] { BAuto, BIp }, new[] { BLog, BReboot }, new[] { BOff },
     };
     static readonly string[][] LimitedMenu = { new[] { BStatus, BPhotos }, new[] { BAuto, BIp } };
     readonly Dictionary<long, string> _waiting = new(); // chat -> what we asked ("key")
@@ -119,12 +120,15 @@ public sealed partial class ServerHost
         if (_waiting.Remove(chat, out var waiting) && !text.StartsWith('/') && !FullMenu.SelectMany(r => r).Contains(text))
         {
             if (waiting == "key" && user.Full) return await AddKey(chat, text);
+            if (user.Full && await NetText(user, waiting, text) is { } nr) return nr;
+            if (user.Full && waiting == "vpnname") return null; // answered with files already
         }
 
         string c = text switch
         {
             BStatus => "/status", BPhotos => "/photos", BKeys => "/keys", BUsers => "/users", BAuto => "/auto",
-            BIp => "/ip", BLog => "/log", BReboot => "/reboot", BOff => "/off", _ => cmd,
+            BIp => "/ip", BLog => "/log", BReboot => "/reboot", BOff => "/off",
+            BBlock => "/adblock", BDevices => "/devices", BVpn => "/vpn", BNet => "/internet", _ => cmd,
         };
         switch (c)
         {
@@ -140,6 +144,10 @@ public sealed partial class ServerHost
         switch (c)
         {
             case "/keys": return KeysList();
+            case "/adblock": return BlockScreen();
+            case "/devices": return DevicesScreen();
+            case "/vpn": return VpnScreen();
+            case "/internet": return NetScreen();
             case "/add":
                 if (arg.Length > 0) return await AddKey(chat, arg);
                 _waiting[chat] = "key";
@@ -175,6 +183,8 @@ public sealed partial class ServerHost
         if (data.StartsWith("photos:")) return await SendPhotos(user, int.Parse(data[7..]));
         if (data == "davnew") return AutoUpload(user, true);
         if (!user.Full) return null;
+        var (mine, nreply) = await NetButton(user, data);
+        if (mine) return nreply;
         if (data == "keynew") { _waiting[user.Chat] = "key"; return "Для кого ключ NetBond? Напишите имя:"; }
         if (data.StartsWith("show:"))
         {

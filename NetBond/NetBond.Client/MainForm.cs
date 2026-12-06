@@ -313,7 +313,7 @@ sealed class MainForm : Form
                 var buf = new byte[64 * 1024];
                 while (sw.Elapsed < stopAt && !ct.IsCancellationRequested)
                 {
-                    using var resp = await http.GetAsync($"https://speed.cloudflare.com/__down?bytes=250000000&r={i}{Random.Shared.Next()}",
+                    using var resp = await http.GetAsync($"https://speed.cloudflare.com/__down?bytes=25000000&r={i}{Random.Shared.Next()}",
                         HttpCompletionOption.ResponseHeadersRead, ct);
                     using var s = await resp.Content.ReadAsStreamAsync(ct);
                     int n;
