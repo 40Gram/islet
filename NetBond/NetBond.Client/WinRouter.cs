@@ -81,47 +81,74 @@ sealed class WinHotspot : IHotspot
     /// nothing hands out addresses and phones hang on "obtaining IP address". Then switch sharing on ourselves:
     /// from the adapter with the internet to the hotspot adapter (that also starts DHCP on 192.168.137.1).
     /// </summary>
+    int _ensuring;
+
     public async Task EnsureAddressesAsync()
     {
-        for (int i = 0; i < 10; i++)
+        if (Interlocked.Exchange(ref _ensuring, 1) == 1) return; // already checking
+        try
         {
-            if (DhcpRunning()) return;
-            await Task.Delay(1000);
+            for (int i = 0; i < 10; i++)
+            {
+                if (DhcpRunning()) return;
+                await Task.Delay(1000);
+            }
+            if (!IsOn) return;
+            Log?.Invoke("Раздача включена, но Windows не выдаёт устройствам адреса — включаю «общий доступ» для раздачи сам");
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                var (code, output) = RunPs(SharingScript(restartService: attempt == 2));
+                foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    Log?.Invoke("  " + line);
+                for (int i = 0; i < 15; i++)
+                {
+                    if (DhcpRunning()) { Log?.Invoke("✔ Общий доступ включён: устройства получают адреса"); return; }
+                    await Task.Delay(1000);
+                }
+                if (code == 2) { Log?.Invoke("⚠ Не нашёл адаптер раздачи или адаптер с интернетом"); return; }
+                if (attempt == 1) Log?.Invoke("Не вышло — перезапускаю службу общего доступа Windows и пробую ещё раз");
+            }
+            Log?.Invoke("⚠ Windows так и не начал выдавать адреса устройствам — пришлите эти строки журнала");
         }
-        if (!IsOn) return;
-        Log?.Invoke("Раздача включена, но Windows не выдаёт устройствам адреса — включаю «общий доступ» для раздачи сам");
-        int code = RunPs(SharingScript);
-        for (int i = 0; i < 15; i++)
-        {
-            if (DhcpRunning()) { Log?.Invoke("✔ Общий доступ включён: устройства получают адреса"); return; }
-            await Task.Delay(1000);
-        }
-        Log?.Invoke(code == 2 ? "⚠ Не нашёл адаптер раздачи («Подключение по локальной сети* N») — адреса устройствам не выдаются"
-                              : $"⚠ Windows так и не начал выдавать адреса устройствам (код {code}). Попробуйте выключить и включить раздачу или перезагрузить ноутбук");
+        finally { Interlocked.Exchange(ref _ensuring, 0); }
     }
 
-    // public = adapter with the default route; private = the hotspot's virtual adapter (Wi-Fi Direct Virtual Adapter)
-    const string SharingScript =
+    // public = adapter with the default route; private = the hotspot's virtual adapter (Wi-Fi Direct Virtual Adapter).
+    // Prints what it sees and every error, for the log.
+    static string SharingScript(bool restartService) =>
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $ErrorActionPreference = 'Continue'; " +
+        (restartService ? "Restart-Service SharedAccess -Force -ErrorAction SilentlyContinue; Start-Sleep 3; " : "") +
         "$pub = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).InterfaceAlias; " +
         "$priv = (Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -like '*Wi-Fi Direct Virtual*' } | Select-Object -First 1).Name; " +
         "if (-not $priv) { $priv = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -like '192.168.137.*' } | Select-Object -First 1).InterfaceAlias }; " +
+        "\"интернет: $pub · раздача: $priv\"; " +
+        "\"службы: \" + ((Get-Service MpsSvc,BFE,SharedAccess,icssvc,Dhcp -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Name)=$($_.Status)\" }) -join ', '); " +
+        "\"адреса 192.168.137.x: \" + ((Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -like '192.168.137.*' } | ForEach-Object { \"$($_.InterfaceAlias)=$($_.IPAddress)\" }) -join ', '); " +
         "if (-not $priv -or -not $pub) { exit 2 }; " +
         "$m = New-Object -ComObject HNetCfg.HNetShare; " +
-        "foreach ($c in $m.EnumEveryConnection) { $s = $m.INetSharingConfigurationForINetConnection.Invoke($c); if ($s.SharingEnabled) { $s.DisableSharing() } }; " +
         "foreach ($c in $m.EnumEveryConnection) { $p = $m.NetConnectionProps.Invoke($c); $s = $m.INetSharingConfigurationForINetConnection.Invoke($c); " +
-        "if ($p.Name -eq $pub) { $s.EnableSharing(0) } elseif ($p.Name -eq $priv) { $s.EnableSharing(1) } }";
+        "if ($s.SharingEnabled) { try { $s.DisableSharing() } catch { \"не выключился общий доступ у $($p.Name): $($_.Exception.Message)\" } } }; " +
+        "$ok = 0; foreach ($c in $m.EnumEveryConnection) { $p = $m.NetConnectionProps.Invoke($c); $s = $m.INetSharingConfigurationForINetConnection.Invoke($c); " +
+        "if ($p.Name -eq $pub) { try { $s.EnableSharing(0); $ok++; \"общий доступ: $pub → включён\" } catch { \"ошибка у $($pub): $($_.Exception.Message)\" } } " +
+        "elseif ($p.Name -eq $priv) { try { $s.EnableSharing(1); $ok++; \"раздача: $priv → включена\" } catch { \"ошибка у $($priv): $($_.Exception.Message)\" } } }; " +
+        "if ($ok -lt 2) { exit 1 }";
 
-    static int RunPs(string script)
+    static (int code, string output) RunPs(string script)
     {
         try
         {
             using var p = Process.Start(new ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
-            p.StandardOutput.ReadToEnd();
+            {
+                CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            })!;
+            var err = p.StandardError.ReadToEndAsync();
+            var o = p.StandardOutput.ReadToEnd();
             p.WaitForExit(120_000);
-            return p.ExitCode;
+            var e = err.Result.Trim();
+            return (p.ExitCode, o + (e.Length > 0 ? "\nошибка PowerShell: " + e.Split('\n')[0] : ""));
         }
-        catch { return -1; }
+        catch (Exception ex) { return (-1, "PowerShell не запустился: " + ex.Message); }
     }
 
     public async Task StopAsync()
