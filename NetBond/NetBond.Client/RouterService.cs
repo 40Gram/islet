@@ -45,7 +45,7 @@ static class RouterService
             Wifi = new WinWifi(),
             UseOwnDns = on => { if (on) OwnDns.Use(); else OwnDns.Restore(); },
         };
-        hotspot.Log = host.Note;
+        hotspot.Log = host.LogLine;
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { OwnDns.Restore(); } catch { } };
         host.Start();
         Thread.Sleep(Timeout.Infinite);

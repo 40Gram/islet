@@ -194,7 +194,7 @@ public sealed partial class RouterHost : IDisposable
 
     public RouterConfig Config => _cfg;
     /// <summary>A line in the router's log (for the Windows parts).</summary>
-    public void Note(string s) => Log(s);
+    public void LogLine(string s) => Log(s);
 
     public static string NewWifiPassword()
     {
