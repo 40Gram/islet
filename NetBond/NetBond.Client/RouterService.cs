@@ -38,12 +38,14 @@ static class RouterService
         Directory.CreateDirectory(Dir);
         SetThreadExecutionState(0x80000000 | 0x00000001); // never sleep while the router works
         OwnDns.Restore(); // left over from a crash: start clean, the router decides again
+        var hotspot = new WinHotspot();
         var host = new RouterHost(ConfigPath, StatusPath)
         {
-            Hotspot = new WinHotspot(),
+            Hotspot = hotspot,
             Wifi = new WinWifi(),
             UseOwnDns = on => { if (on) OwnDns.Use(); else OwnDns.Restore(); },
         };
+        hotspot.Log = host.Note;
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { OwnDns.Restore(); } catch { } };
         host.Start();
         Thread.Sleep(Timeout.Infinite);

@@ -38,11 +38,13 @@ sealed class WinHotspot : IHotspot
             }
             if (m.TetheringOperationalState == TetheringOperationalState.On)
             {
-                if (!changed) return null;
+                if (!changed) { _ = Task.Run(EnsureAddressesAsync); return null; }
                 await m.StopTetheringAsync(); // new name/password take effect after a restart
             }
             var r = await m.StartTetheringAsync();
-            return r.Status == TetheringOperationStatus.Success ? null : StatusText(r.Status, r.AdditionalErrorMessage);
+            if (r.Status != TetheringOperationStatus.Success) return StatusText(r.Status, r.AdditionalErrorMessage);
+            _ = Task.Run(EnsureAddressesAsync);
+            return null;
         }
         catch (Exception ex) { return "Windows не включил раздачу: " + ex.Message + UsbHint; }
     }
@@ -67,6 +69,60 @@ sealed class WinHotspot : IHotspot
         TetheringOperationStatus.NetworkLimitedConnectivity => "у подключения ноутбука нет доступа в интернет — нечего раздавать",
         _ => $"Windows не включил раздачу ({s}{(string.IsNullOrEmpty(more) ? "" : ": " + more)})" + UsbHint,
     };
+
+    public Action<string>? Log;
+
+    /// <summary>Is anything handing out IP addresses (DHCP, UDP port 67) on this computer?</summary>
+    static bool DhcpRunning() =>
+        IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(e => e.Port == 67);
+
+    /// <summary>
+    /// Some laptops bring the hotspot up (the password is accepted) but Windows never starts connection sharing on it:
+    /// nothing hands out addresses and phones hang on "obtaining IP address". Then switch sharing on ourselves:
+    /// from the adapter with the internet to the hotspot adapter (that also starts DHCP on 192.168.137.1).
+    /// </summary>
+    public async Task EnsureAddressesAsync()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            if (DhcpRunning()) return;
+            await Task.Delay(1000);
+        }
+        if (!IsOn) return;
+        Log?.Invoke("Раздача включена, но Windows не выдаёт устройствам адреса — включаю «общий доступ» для раздачи сам");
+        int code = RunPs(SharingScript);
+        for (int i = 0; i < 15; i++)
+        {
+            if (DhcpRunning()) { Log?.Invoke("✔ Общий доступ включён: устройства получают адреса"); return; }
+            await Task.Delay(1000);
+        }
+        Log?.Invoke(code == 2 ? "⚠ Не нашёл адаптер раздачи («Подключение по локальной сети* N») — адреса устройствам не выдаются"
+                              : $"⚠ Windows так и не начал выдавать адреса устройствам (код {code}). Попробуйте выключить и включить раздачу или перезагрузить ноутбук");
+    }
+
+    // public = adapter with the default route; private = the hotspot's virtual adapter (Wi-Fi Direct Virtual Adapter)
+    const string SharingScript =
+        "$pub = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).InterfaceAlias; " +
+        "$priv = (Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -like '*Wi-Fi Direct Virtual*' } | Select-Object -First 1).Name; " +
+        "if (-not $priv) { $priv = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -like '192.168.137.*' } | Select-Object -First 1).InterfaceAlias }; " +
+        "if (-not $priv -or -not $pub) { exit 2 }; " +
+        "$m = New-Object -ComObject HNetCfg.HNetShare; " +
+        "foreach ($c in $m.EnumEveryConnection) { $s = $m.INetSharingConfigurationForINetConnection.Invoke($c); if ($s.SharingEnabled) { $s.DisableSharing() } }; " +
+        "foreach ($c in $m.EnumEveryConnection) { $p = $m.NetConnectionProps.Invoke($c); $s = $m.INetSharingConfigurationForINetConnection.Invoke($c); " +
+        "if ($p.Name -eq $pub) { $s.EnableSharing(0) } elseif ($p.Name -eq $priv) { $s.EnableSharing(1) } }";
+
+    static int RunPs(string script)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            p.StandardOutput.ReadToEnd();
+            p.WaitForExit(120_000);
+            return p.ExitCode;
+        }
+        catch { return -1; }
+    }
 
     public async Task StopAsync()
     {
