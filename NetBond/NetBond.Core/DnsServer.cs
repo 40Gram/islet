@@ -56,9 +56,18 @@ public sealed class DnsServer : IDisposable
     {
         // one socket for all addresses; if something already uses port 53 on one address
         // (Windows connection sharing does), bind every other address separately
-        if (!TryBind(IPAddress.Any))
+        // On Windows never take "all addresses": connection sharing (the Wi-Fi hotspot) needs port 53 on its own
+        // address, and without it sharing does not start at all — phones hang on "obtaining IP address".
+        if (OperatingSystem.IsWindows() || !TryBind(IPAddress.Any))
             foreach (var a in LocalAddresses()) TryBind(a);
         if (_udp.Count == 0) throw new IOException($"порт {Port} занят другой программой");
+    }
+
+    /// <summary>Windows connection sharing / Mobile hotspot network (192.168.137.x): its DNS belongs to Windows.</summary>
+    public static bool IsSharingAddress(IPAddress a)
+    {
+        var b = a.GetAddressBytes();
+        return OperatingSystem.IsWindows() && b.Length == 4 && b[0] == 192 && b[1] == 168 && b[2] == 137;
     }
 
     static IEnumerable<IPAddress> LocalAddresses()
@@ -69,7 +78,7 @@ public sealed class DnsServer : IDisposable
             System.Net.NetworkInformation.IPInterfaceProperties p;
             try { p = ni.GetIPProperties(); } catch { continue; }
             foreach (var u in p.UnicastAddresses)
-                if (u.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(u.Address)) yield return u.Address;
+                if (u.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(u.Address) && !IsSharingAddress(u.Address)) yield return u.Address;
         }
     }
 

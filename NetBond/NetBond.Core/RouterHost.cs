@@ -230,7 +230,13 @@ public sealed partial class RouterHost : IDisposable
         _ = Task.Run(() => Loop(ct, 3000, WriteStatus));
         _ = Task.Run(() => Loop(ct, 15_000, WatchClients));
         _ = Task.Run(() => Loop(ct, 60_000, ExpireNotes));
-        if (_cfg.Hotspot) _ = Task.Run(StartHotspot);
+        if (_cfg.Hotspot)
+            _ = Task.Run(async () =>
+            {
+                // restart the hotspot once: if sharing came up broken earlier (port 53 was taken), this heals it
+                if (Hotspot is { IsOn: true }) { await Hotspot.StopAsync(); await Task.Delay(3000); }
+                await StartHotspot();
+            });
         RestartBot();
         try
         {
@@ -476,7 +482,7 @@ public sealed partial class RouterHost : IDisposable
         {
             UseOwnDns(true);
             _ownDnsOn = true;
-            Log("DNS: адрес раздачи занят Windows — этот компьютер переключён на DNS роутера, блокировка работает и для раздачи");
+            Log("DNS: раздача Windows спрашивает DNS ноутбука, а он переключён на роутер — блокировка работает и для раздачи");
         }
     }
 
