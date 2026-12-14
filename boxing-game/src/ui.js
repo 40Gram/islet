@@ -77,7 +77,7 @@ canvas { display:block; }
 .hud .clock { text-align:center; background: rgba(5,7,14,.85); padding: 8px 22px; border-radius: 8px; border:1px solid rgba(255,255,255,.15); }
 .hud .clock .rd { font-size: 13px; letter-spacing: 3px; opacity: .8; font-weight: 700; }
 .hud .clock .tm { font-family: Impact, 'Arial Black', sans-serif; font-size: 40px; letter-spacing: 2px; line-height: 1; }
-.hud .pops { position:absolute; top: 120px; left: 0; right: 0; display:flex; justify-content:space-between; padding: 0 60px; }
+.hud .pops { position:absolute; top: 165px; left: 0; right: 0; display:flex; justify-content:space-between; padding: 0 60px; }
 .hud .popcol { display:flex; flex-direction:column; gap: 6px; width: 320px; }
 .hud .popcol.right { align-items:flex-end; }
 .pop { font-family: Impact, 'Arial Black', sans-serif; font-size: 28px; letter-spacing: 1px; text-shadow: 0 3px 10px #000; animation: popin .9s ease-out forwards; }

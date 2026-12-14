@@ -655,7 +655,7 @@ function handleEvents() {
       case 'bell': audio.bell(e.count); break;
       case 'fightStart': centerMsg(`<div class="big gold">ДЕРИТЕСЬ!</div>`, 1500); audio.say('Деритесь!', { interrupt: true }); document.getElementById('overlay').innerHTML = ''; break;
       case 'secret':
-        centerMsg(`<div class="big gold" style="font-size:64px">СЕКРЕТНЫЙ ПРИЁМ:<br>${esc(e.name.toUpperCase())}!</div>`, 1600);
+        centerMsg(`<div class="big gold" style="font-size:64px">СЕКРЕТНЫЙ ПРИЁМ:<br>${esc(e.name.toUpperCase())}!</div>`, 2400);
         audio.roar(0.8); arena.cheer(0.9);
         if (e.id === 'rage') { audio.say('Он в ярости!', { interrupt: true }); impactFx(0.8); }
         break;
@@ -980,6 +980,7 @@ function buildHumanInputs() {
     trig[i] = input.triggers(c.device);
   }
   if (app.pending) for (let i = 0; i < 2; i++) if (res[i] && app.pending[i]) for (const k in app.pending[i]) res[i].pressed[k] = res[i].pressed[k] || app.pending[i][k];
+  if (app.pendingTok) for (let i = 0; i < 2; i++) if (res[i] && app.pendingTok[i]) res[i].tokens = [...app.pendingTok[i], ...(res[i].tokens || [])];
   return { res, trig };
 }
 
@@ -1000,10 +1001,11 @@ function frame(now) {
     let steps = 0;
     while (app.acc >= STEP && steps < 12) {
       m.update(STEP, res, trig);
-      for (const r of res) if (r) r.pressed = {};
+      for (const r of res) if (r) { r.pressed = {}; r.tokens = []; }
       app.acc -= STEP; steps++;
     }
     app.pending = steps === 0 ? res.map((r) => (r ? { ...r.pressed } : null)) : null;
+    app.pendingTok = steps === 0 ? res.map((r) => (r ? [...(r.tokens || [])] : [])) : null;
     if (app.acc > STEP * 12) app.acc = 0;
     handleEvents();
     if (!app.resultsShown) hudUpdate();

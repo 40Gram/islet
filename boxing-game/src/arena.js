@@ -227,7 +227,7 @@ export class Arena {
     const barTex = canvasTex(1024, 128, (ctx, w, h) => {
       ctx.fillStyle = '#0b0e18'; ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#c41e2a'; ctx.fillRect(0, 0, w, 10);
-      ctx.font = 'bold 64px Impact, Arial Black, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '900 60px "Arial Black", Impact, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#e0b84a'; ctx.fillText('NO RULES  ★  TITLE SHOT  ★  NO MERCY', w / 2, h / 2 + 6);
     });
     barTex.wrapS = THREE.RepeatWrapping; barTex.repeat.set(3, 1);
