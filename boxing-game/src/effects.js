@@ -31,6 +31,7 @@ export class Effects {
       p.vel.x += (Math.random() - 0.5) * 1.6; p.vel.y += Math.random() * 1.4; p.vel.z += (Math.random() - 0.5) * 1.6;
       p.s = kind === 'blood' ? 0.7 + Math.random() * 0.9 : 0.5 + Math.random() * 0.8;
       if (kind === 'blood') this.tmpC.setRGB(0.5 + Math.random() * 0.2, 0.02, 0.02);
+      else if (kind === 'ghost') { this.tmpC.setRGB(0.55, 0.85, 1.0); p.s = 2.2 + Math.random() * 1.5; p.life = 0.45; }
       else this.tmpC.setRGB(0.92, 0.95, 1.0);
       this.mesh.setColorAt(idx, this.tmpC);
     }

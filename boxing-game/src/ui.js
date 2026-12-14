@@ -157,6 +157,16 @@ canvas { display:block; }
 .tugmid { position:absolute; left: 50%; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: #fff; }
 .tugmark { position:absolute; top: -2px; bottom: -2px; width: 8px; margin-left: -4px; background: var(--gold); box-shadow: 0 0 14px var(--gold); border-radius: 3px; transition: left .06s linear; }
 .tugsub { margin-top: 8px; font-weight: 700; }
+.hud .pw { font-size: 13px; font-weight: 700; color: #b9c8ff; text-shadow: 0 2px 6px #000; letter-spacing: .5px; }
+.hud .side.right .pw { text-align: right; }
+.hud .pw.on { color: #ffe36a; animation: pulse .9s infinite; }
+.card .weapon.power { background: rgba(120,160,255,.12); border-left-color: #7aa2ff; }
+.card .weapon.sig { background: rgba(210,38,48,.12); border-left-color: var(--red); }
+.card .chips { display:flex; flex-wrap:wrap; gap: 5px; margin-top: 2px; }
+.card .chip { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: rgba(224,184,74,.16); border: 1px solid rgba(224,184,74,.45); }
+.card .weapon { margin-top: 4px; padding: 5px 9px; }
+.card .weapon b { font-size: 16px; } .card .weapon span { font-size: 12px; }
+.card .stat { font-size: 12px; } .card .bar { height: 6px; }
 `;
 
 export function injectCSS() {

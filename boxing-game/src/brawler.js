@@ -40,6 +40,7 @@ export class Brawler extends Fighter {
     this.kick = null; this.sp = null; this.spin = 0; this.poseLift = 0;
     this.rageT = 0; this.rageUsed = false; this.lowblowUsed = false;
     this.tokBuf = []; this.gassedT = 0; this.slamDmg = 0;
+    if (this.resetPowerRound) this.resetPowerRound();
   }
 
   get isDown() { return this.state === 'down' || this.state === 'getup' || this.state === 'out'; }
@@ -65,6 +66,7 @@ export class Brawler extends Fighter {
     this.prevBlock = inp.block;
     if (blockEdge && (this.state === 'idle' || this.state === 'hit')) this.parryT = 0.16;
     if (this.state !== 'special') this.spin = 0;
+    if (this.powerTick && this.powerTick(dt, inp, opp, ctx)) { this.springs(dt); this.updateVertical(dt, ctx); return; }
     if (this.preMoves(dt, inp, opp, ctx)) { this.springs(dt); return; }
 
     switch (this.state) {
@@ -190,11 +192,11 @@ export class Brawler extends Fighter {
       const op = opp.punch, sw = opp.swing;
       if (opp.state === 'punch' && op && !op.resolved) {
         const left = op.phase === 'wind' ? op.wind - op.t + op.ext * 0.6 : (op.ext - op.t);
-        if (left < 0.24 && this.pos.distanceTo(opp.pos) < opp.reach + 0.6) perfect = true;
+        if (left < 0.24 * (this.power === 'ghost' ? 2 : 1) && this.pos.distanceTo(opp.pos) < opp.reach + 0.6) perfect = true;
       }
       if (opp.state === 'swing' && sw && !sw.hit) {
         const left = sw.phase === 'wind' ? sw.wind - sw.t + sw.strike * 0.5 : sw.strike - sw.t;
-        if (left < 0.28 && this.pos.distanceTo(opp.pos) < (sw.def.reach + 0.8)) perfect = true;
+        if (left < 0.28 * (this.power === 'ghost' ? 2 : 1) && this.pos.distanceTo(opp.pos) < (sw.def.reach + 0.8)) perfect = true;
       }
       if (opp.state === 'airborne' && opp.diving) perfect = true;
     }

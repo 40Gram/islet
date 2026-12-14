@@ -285,5 +285,16 @@ BrawlAI.prototype.think = function (dt, opp) {
     if (this.pendingParry <= 0) { inp.block = true; this.pendingParry = null; this.parryHold = 0.25; }
   }
   if (this.parryHold > 0) { this.parryHold -= dt; inp.block = true; }
+  // activated superpower
+  const f = this.f;
+  if (opp && f.powerReady && f.powerReady() && f.state === 'idle' && !opp.isDown) {
+    const d = Math.hypot(opp.pos.x - f.pos.x, opp.pos.z - f.pos.z);
+    const same = Math.abs(opp.pos.y - f.pos.y) < 0.4;
+    let want = false;
+    if (f.power === 'vampire') want = d < 1.6 && f.hp < 85;
+    else if (f.power === 'storm') want = d < 1.9 && same;
+    else if (f.power === 'quake') want = d < 1.8 && same && !opp.airborne && opp.state !== 'dodge';
+    if (want && Math.random() < dt * (0.6 + this.d.aggr)) inp.pressed.superpower = true;
+  }
   return inp;
 };

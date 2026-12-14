@@ -3,11 +3,11 @@ import * as THREE from 'three';
 
 export const WEAPONS = {
   chair: {
-    id: 'chair', name: 'Стальной стул', desc: 'Широкий удар, ломается после нескольких ударов',
+    id: 'chair', name: 'Стальной стул', desc: 'Широкий удар, громкий звон. Ломается после 1–2 ударов',
     dmg: 13, heavyDmg: 20, stun: 1.6, reach: 1.15, speed: 1.0, hp: 5, twoHanded: true, weight: 1.0, headLen: 0.62,
   },
   hammer: {
-    id: 'hammer', name: 'Кувалда', desc: 'Медленно, но сносит с ног. Почти не ломается',
+    id: 'hammer', name: 'Кувалда', desc: 'Медленно, но сносит с ног. Ломается после 1–2 ударов',
     dmg: 16, heavyDmg: 30, stun: 2.2, reach: 1.3, speed: 0.72, hp: 14, twoHanded: true, weight: 1.6, headLen: 0.86,
   },
   bat: {

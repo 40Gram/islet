@@ -96,7 +96,9 @@ export class InputManager {
       const sigEdge = (this.btnPressed(p, B.R1) && this.btn(p, B.L1)) || (this.btnPressed(p, B.L1) && this.btn(p, B.R1));
       const P = inp.pressed;
       const sq = this.btnPressed(p, B.SQUARE), tr = this.btnPressed(p, B.TRIANGLE), cr = this.btnPressed(p, B.CROSS), ci = this.btnPressed(p, B.CIRCLE);
-      if (sigEdge) P.signature = true;
+      const holdL2 = inp.l2 > 0.3, holdR2 = inp.r2 > 0.35;
+      if (sq && holdL2 && holdR2) P.superpower = true;
+      else if (sigEdge) P.signature = true;
       else if (inp.kickMod && !inp.body) {
         P.kick = sq ? 'front' : tr ? 'high' : cr ? 'low' : ci ? 'knee' : null;
         if (!P.kick) delete P.kick;
@@ -144,6 +146,7 @@ export class InputManager {
       P.interact = kp.has('KeyG');
       P.taunt = kp.has('KeyT');
       P.signature = kp.has('KeyR');
+      P.superpower = kp.has('KeyZ');
       const T = [];
       const kmap = [['ArrowUp', 'U'], ['ArrowDown', 'D'], ['ArrowLeft', 'L'], ['ArrowRight', 'R'], ['KeyJ', 'SQ'], ['KeyI', 'TR'], ['KeyK', 'X'], ['KeyL', 'O'], ['KeyV', 'L1'], ['KeyB', 'R1'], ['Space', 'L2'], ['ShiftLeft', 'R2']];
       for (const [kc, tk] of kmap) if (kp.has(kc)) T.push(tk);
@@ -171,7 +174,7 @@ export class InputManager {
   // ---------------------------------------------------------------- menus
   // Returns {up,down,left,right,confirm,back,start,alt,alt2} edges for a device.
   menuInput(device, dt) {
-    const out = { up: false, down: false, left: false, right: false, confirm: false, back: false, start: false, alt: false, alt2: false };
+    const out = { up: false, down: false, left: false, right: false, confirm: false, back: false, start: false, alt: false, alt2: false, prev: false, next: false };
     if (!device) return out;
     let dirs = { up: false, down: false, left: false, right: false };
     const key = device.type === 'pad' ? 'p' + device.index : 'kb';
@@ -188,6 +191,8 @@ export class InputManager {
       out.start = this.btnPressed(p, B.OPTIONS);
       out.alt = this.btnPressed(p, B.TRIANGLE);
       out.alt2 = this.btnPressed(p, B.SQUARE);
+      out.prev = this.btnPressed(p, B.L1);
+      out.next = this.btnPressed(p, B.R1);
     } else {
       const k = this.keys, kp = this.keysPressed;
       const any = (a, b) => k.has(a) || k.has(b) || kp.has(a) || kp.has(b);
@@ -204,6 +209,8 @@ export class InputManager {
       out.start = kp.has('Escape');
       out.alt = kp.has('KeyR');
       out.alt2 = kp.has('KeyT');
+      out.prev = kp.has('KeyQ');
+      out.next = kp.has('KeyE');
     }
     // repeat handling
     let rep = this.menuRepeat.get(key);

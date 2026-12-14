@@ -22,6 +22,7 @@ import { injectCSS, el, esc, statRows, fmtClock, glyphs } from './ui.js';
 import { chance, clamp } from './mathutil.js';
 import { makeGradePass } from './grade.js';
 import { SECRETS, SIGNATURES, KICKS, discovered } from './moves.js';
+import { POWERS, POWER_LIST, POWER_INPUT } from './powers.js';
 import { COMBOS } from './brawlmatch.js';
 
 // ------------------------------------------------------------------ settings
@@ -113,7 +114,7 @@ const app = {
   screen: 'loading',
   mode: 'pvc',
   slots: [null, null],
-  sel: [{ idx: 0, w: 0, ready: false }, { idx: 1, w: 1, ready: false }],
+  sel: [{ idx: 0, w: 0, p: 0, ready: false }, { idx: 1, w: 1, p: 4, ready: false }],
   menuIndex: 0,
   match: null,
   chars: [null, null],
@@ -309,6 +310,7 @@ const render = {
         <div class="row"><b>R3</b><span>Уворот; со стиком — ПЕРЕКАТ. Вовремя — КОНТРАТАКА</span></div>
         <div class="row"><b>L3</b><span>Действие: захват, канаты, угол, подобрать / бросить оружие</span></div>
         <div class="row"><b>L1 + R1</b><span>ФИРМЕННЫЙ приём (когда шкала полная)</span></div>
+        <div class="row"><b>L2 + R2 + □</b><span>СУПЕРСПОСОБНОСТЬ (если выбрана активная)</span></div>
         <div class="row"><b>Крестовина</b><span>Только для секретных комбинаций</span></div>
         <h3 style="margin-top:12px">КЛАВИАТУРА</h3>
         <div class="row"><b>WASD · Q/E · C/X</b><span>Ходьба · уклоны · нырок/отклон</span></div>
@@ -316,6 +318,7 @@ const render = {
         <div class="row"><b>H Y N M</b><span>Ногой · Хай-кик · Подсечка · Колено</span></div>
         <div class="row"><b>Shift / V</b><span>Силовой / в корпус</span></div>
         <div class="row"><b>Пробел · F · G · R</b><span>Блок · Уворот · Действие · Фирменный</span></div>
+        <div class="row"><b>Z</b><span>Суперспособность (активная)</span></div>
         <div class="row"><b>Стрелки</b><span>Секретные комбинации · T дразнилка · Esc пауза</span></div>
       </div>
       <div>
@@ -323,8 +326,10 @@ const render = {
         ${secretRows}
         <h3 style="margin-top:12px">КОМБО (попадания подряд)</h3>
         ${combos}
-        <h3 style="margin-top:12px">ФИРМЕННЫЕ ПРИЁМЫ</h3>
+        <h3 style="margin-top:12px">ФИРМЕННЫЕ ПРИЁМЫ (у каждого бойца свой)</h3>
         ${sigs}
+        <h3 style="margin-top:12px">СУПЕРСПОСОБНОСТИ (выбираются перед боем, любому бойцу)</h3>
+        ${POWER_LIST.map((k) => `<div class="row"><b>${esc(POWERS[k].name)}</b><span>${POWERS[k].kind === 'active' ? '[' + POWER_INPUT.pad + ' / ' + POWER_INPUT.kb + '] ' : '[пассивная] '}${esc(POWERS[k].desc)}</span></div>`).join('')}
         <div style="opacity:.85;margin-top:8px;line-height:1.45">Шкала «ФИРМЕННЫЙ» копится от ударов. Не в тот момент — приём сорвётся. Соперник может отбить его парированием или увернуться. Удушение решает перетягивание: жмите □ быстрее друга.<br>
         Шкала сил кончилась — раунд проигран. Выносливость на нуле — боец падает отдышаться.</div>
       </div>
@@ -380,6 +385,7 @@ const render = {
       const f = app.match.fighters[i];
       side.innerHTML = `
         <div class="name">${i === 0 ? '<span class="tag red">P1</span>' : ''}${esc(f.def.nick)}${i === 1 ? '<span class="tag blue">P2</span>' : ''}</div>
+        <div class="pw" id="pw${i}"></div>
         <div class="bars">
           <div class="b hpbar" id="hpb${i}"><i class="ghost" id="hpg${i}"></i><i class="v" id="hp${i}"></i></div>
           <div class="b thin st" id="st${i}"><i class="cap" id="stc${i}"></i><i class="v" id="stv${i}"></i></div>
@@ -463,18 +469,23 @@ function drawSelect() {
     const g = glyphs(ctrl && ctrl !== 'any' ? ctrl : null);
     const def = ROSTER[app.sel[i].idx];
     const w = WEAPONS[WEAPON_LIST[app.sel[i].w]];
+    const pw = POWERS[POWER_LIST[app.sel[i].p]];
+    const kb = ctrl && ctrl !== 'any' && ctrl.type === 'kb';
+    const pk = kb || ctrl === 'any' ? 'Q / E' : 'L1 / R1';
     const ctrlName = sl.type === 'cpu' ? 'КОМПЬЮТЕР' : devName(sl.device).toUpperCase();
-    const traits = def.traits.map((t) => `<div class="trait"><b>${esc(TRAITS[t].name)}</b><span>${esc(TRAITS[t].desc)}</span></div>`).join('');
+    const traits = def.traits.map((t) => `<span class="chip" title="${esc(TRAITS[t].desc)}">${esc(TRAITS[t].name)}</span>`).join('');
     card.innerHTML = `
       <div class="arrows"><span>◀</span><span class="who">${i === 0 ? 'ИГРОК 1' : 'ИГРОК 2'} · ${esc(ctrlName)}</span><span>▶</span></div>
       <div class="nm">${esc(def.name)}</div>
       <div class="nick">«${esc(def.nick)}» · ${esc(STYLES[def.style])}</div>
       <div class="meta"><span>${esc(def.weight)}</span><span>${def.look.height.toFixed(2)} м</span><span>${esc(def.record)}</span></div>
-      <div class="ctrl" style="margin:2px 0 6px">${esc(def.bio)}</div>
+
       ${statRows(def)}
-      <div class="traits">${traits}</div>
+      <div class="chips">${traits}</div>
       <div class="weapon"><span class="lbl">ОРУЖИЕ ПОД РИНГОМ ▲▼</span><b>${esc(w.name)}</b><span>${esc(w.desc)}</span></div>
-      <div class="ready ${app.sel[i].ready ? 'on' : ''}">${app.sel[i].ready ? 'ГОТОВ' : ctrl ? `◀ ▶ боец · ▲ ▼ оружие · ${g.confirm} — готово` : 'ожидание…'}</div>`;
+      <div class="weapon power"><span class="lbl">СУПЕРСПОСОБНОСТЬ ${pk} · ${pw.kind === 'active' ? 'АКТИВНАЯ (' + (kb ? POWER_INPUT.kb : POWER_INPUT.pad) + ')' : 'ПАССИВНАЯ'}</span><b>${esc(pw.name)}</b><span>${esc(pw.desc)}</span></div>
+      <div class="weapon sig"><span class="lbl">ФИРМЕННЫЙ (ТОЛЬКО У НЕГО)</span><b>${esc(SIGNATURES[def.signature].name)}</b><span>${esc(SIGNATURES[def.signature].desc)}</span></div>
+      <div class="ready ${app.sel[i].ready ? 'on' : ''}">${app.sel[i].ready ? 'ГОТОВ' : ctrl ? `◀ ▶ боец · ▲ ▼ оружие · ${pk} сила · ${g.confirm} — готово` : 'ожидание…'}</div>`;
   }
 }
 
@@ -489,12 +500,13 @@ function cleanupMatch() {
 async function startFight(same) {
   const defs = same ? same.defs : [ROSTER[app.sel[0].idx], ROSTER[app.sel[1].idx]];
   const weapons = same ? same.weapons : [WEAPON_LIST[app.sel[0].w], WEAPON_LIST[app.sel[1].w]];
-  app.last = { defs, weapons };
+  const powers = same ? same.powers : [POWER_LIST[app.sel[0].p], POWER_LIST[app.sel[1].p]];
+  app.last = { defs, weapons, powers };
   cleanupMatch();
   show('loadingFight');
   uiRoot.innerHTML = `<div class="screen">${LOGO}<div class="splash">Выход на арену…</div></div>`;
   const controllers = app.slots.map((sl) => (sl.type === 'cpu' ? { type: 'cpu', difficulty: S.difficulty } : { type: 'human', device: sl.device }));
-  const m = new BrawlMatch(defs, weapons, controllers, { difficulty: S.difficulty, rounds: S.brawlRounds || 3 });
+  const m = new BrawlMatch(defs, weapons, controllers, { difficulty: S.difficulty, rounds: S.brawlRounds || 3 }, powers);
   const chs = await Promise.all(defs.map((d) => createCharacter(d.model, assetUrl)));
   for (let i = 0; i < 2; i++) { removeChar(i); chs[i].fighter = m.fighters[i]; app.chars[i] = chs[i]; scene.add(chs[i].root); }
   app.match = m;
@@ -580,7 +592,26 @@ function handleEvents() {
         effects.burst(e.point, new THREE.Vector3(0, 1, 0), 8, 'sweat', 0.8);
         rumbleFor(m.idx(e.fighter), 0.5, 0.8, 120);
         break;
+      case 'power': {
+        const fi = m.idx(e.fighter);
+        pop(fi, `⚡ ${e.name.toUpperCase()}!`, 'gold');
+        arena.cheer(0.6);
+        audio.roar(0.5);
+        if (e.id === 'berserk' || e.id === 'vampire') flash(0.5);
+        if (e.id === 'storm' || e.id === 'quake') audio.say(e.name + '!', { interrupt: true, rate: 1.15 });
+        effects.burst(e.fighter.pose.chest, new THREE.Vector3(0, 1, 0), 14, e.id === 'vampire' || e.id === 'berserk' ? 'blood' : 'sweat', 0.7);
+        rumbleFor(fi, 0.6, 0.6, 200);
+        break;
+      }
+      case 'powerNotReady': pop(m.idx(e.fighter), 'СПОСОБНОСТЬ ЕЩЁ НЕ ГОТОВА', 'small'); break;
+      case 'quake':
+        director.shake(0.16); impactFx(0.8); audio.crash && audio.crash(0.8); audio.punch(1.6, true, false);
+        app.props && app.props.burstDebris(e.point.clone().add(new THREE.Vector3(0, 0.05, 0)), 12, 0x2b3550, 0.1, 3);
+        break;
+      case 'quakeHit': pop(m.idx(e.fighter), 'ЗЕМЛЕТРЯСЕНИЕ!', 'gold'); arena.cheer(1); break;
+      case 'stormEnd': pop(m.idx(e.fighter), 'УРАГАН!', 'gold'); director.shake(0.08); arena.cheer(0.8); break;
       case 'perfectDodge':
+        if (e.fighter.power === 'ghost') ghostTrail(e.fighter);
         pop(m.idx(e.fighter), 'ИДЕАЛЬНЫЙ УВОРОТ — БЕЙ!', 'gold');
         audio.whiff(1.2); m.slow(0.3, 0.45);
         if (chance(0.3)) audio.say(LINES.perfect[(Math.random() * 2) | 0], { rate: 1.2 });
@@ -712,6 +743,11 @@ function handleEvents() {
   m.events.length = 0;
 }
 
+// ghostly afterimage: a short burst of pale particles along the body
+function ghostTrail(f) {
+  const P = f.pose;
+  for (const pt of [P.head, P.chest, P.pelvis, P.glove[0], P.glove[1], P.knee[0], P.knee[1]]) effects.burst(pt, new THREE.Vector3(0, 0.2, 0), 4, 'ghost', 0.15);
+}
 function impactFx(a) { grade.uniforms.impact.value = Math.min(1, grade.uniforms.impact.value + a); }
 function flash(a) { flashEl.style.opacity = a; setTimeout(() => (flashEl.style.opacity = 0), 120); }
 
@@ -793,6 +829,18 @@ function hudUpdate() {
     else if (f.counterWindow > 0) status = '<span class="cw">КОНТРАТАКА ГОТОВА</span>';
     if (f.weapon) status += `<span class="wp">${esc(f.weapon.def.name)} ${'▮'.repeat(Math.max(0, f.weapon.hp))}</span>`;
     set('stat' + i, 'html', status);
+    const P = POWERS[f.power];
+    if (P) {
+      let pl = `⚡ ${P.name}`;
+      if (P.kind === 'active') pl += f.powerCD > 0 ? ` · ${Math.ceil(f.powerCD)}с` : ' · ГОТОВО';
+      else if (f.power === 'wind') pl += f.windUsed ? ' · использовано' : '';
+      else if (f.power === 'chin') pl += f.chinUsed ? ' · использовано' : '';
+      else if (f.power === 'berserk' && f.hp < 30) pl += ' · АКТИВЕН';
+      if (f.vampT > 0) pl += ` · ${f.vampT.toFixed(0)}с`;
+      set('pw' + i, 'text', pl);
+      const on = (P.kind === 'active' && f.powerCD <= 0) || (f.power === 'berserk' && f.hp < 30) || f.vampT > 0;
+      if (c['pwon' + i] !== on) { c['pwon' + i] = on; const e = document.getElementById('pw' + i); if (e) e.classList.toggle('on', on); }
+    }
     if (m.isHuman(i) && S.hud === 'full') set('prompt' + i, 'text', promptFor(f, o));
     else set('prompt' + i, 'text', '');
     // get-up mini game
@@ -932,6 +980,7 @@ function selectInput(dt) {
     if (!st.ready) {
       if (m.left || m.right) { st.idx = (st.idx + (m.right ? 1 : -1) + ROSTER.length) % ROSTER.length; refreshPreviewFighter(i); changed = true; audio.tick(); used.add(key); }
       if (m.up || m.down) { st.w = (st.w + (m.down ? 1 : -1) + WEAPON_LIST.length) % WEAPON_LIST.length; changed = true; audio.tick(); used.add(key); }
+      if (m.prev || m.next) { st.p = (st.p + (m.next ? 1 : -1) + POWER_LIST.length) % POWER_LIST.length; changed = true; audio.tick(); used.add(key); }
       if (m.confirm) { st.ready = true; changed = true; audio.punch(0.6, false, false); used.add(key); }
       if (m.back) {
         used.add(key);

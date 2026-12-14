@@ -4,6 +4,7 @@ import { Brawler } from './brawler.js';
 import { KICKS, SPECIALS } from './moves.js';
 import { blankInput } from './fighter.js';
 import { BrawlAI } from './brawlai.js';
+import { POWER_LIST, POWERS } from './powers.js';
 import { World, FLOOR_Y, RING_Y } from './world.js';
 import { WEAPONS } from './weapons.js';
 import { FIGHTER_MIN_DIST } from './config.js';
@@ -27,10 +28,11 @@ export const COMBOS = [
 ];
 
 export class BrawlMatch {
-  constructor(defs, weaponIds, controllers, settings) {
+  constructor(defs, weaponIds, controllers, settings, powers = []) {
     this.settings = settings;
     this.world = new World();
     this.fighters = [new Brawler(defs[0], 0, this.world, weaponIds[0]), new Brawler(defs[1], 1, this.world, weaponIds[1])];
+    this.fighters.forEach((f, i) => { f.power = powers[i] || POWER_LIST[(Math.random() * POWER_LIST.length) | 0]; f.resetPowerRound(); });
     this.controllers = controllers.map((c, i) => (c.type === 'cpu' ? { ...c, ai: new BrawlAI(this.fighters[i], c.difficulty || settings.difficulty, this) } : c));
     this.fighters[0].place(-1.3, 0.2, Math.PI / 2);
     this.fighters[1].place(1.3, -0.2, -Math.PI / 2);
@@ -170,6 +172,14 @@ export class BrawlMatch {
     this.emit(ev);
     if (def.koed) return;
     // ring-out: heavy shots near the ropes send the opponent flying over them
+    if (ev.punch.stormEnd) {
+      const dir = new V().subVectors(def.pos, att.pos).setY(0).normalize();
+      if (this.tryRingOut(att, def, Math.max(ev.dmg, 16), true)) return;
+      def.walk.copy(dir).multiplyScalar(3.6);
+      if (!ev.knockdown && !def.koed) def.startDaze(1.2, this);
+      this.emit({ type: 'stormEnd', fighter: att, target: def });
+      return;
+    }
     if (this.tryRingOut(att, def, ev.dmg, ev.punch.power || ev.punch.crit)) return;
     if (ev.knockdown) this.knockDown(def, att, ev.knockdown);
     else if (ev.daze) def.startDaze(ev.daze, this);
@@ -297,6 +307,15 @@ export class BrawlMatch {
   // ---------------------------------------------------------------- downs & getups
   knockDown(f, by, type) {
     if (f.isDown || f.koed) return;
+    if (f.power === 'chin' && !f.chinUsed && !f.airborne) {
+      // stone chin: shrug off one knockdown per round
+      f.chinUsed = true;
+      f.punch = null; f.buffer = null; f.hitstun = 0.45;
+      if (f.state !== 'dazed') f.setState('hit');
+      f.stun *= 0.5;
+      this.emit({ type: 'power', fighter: f, id: 'chin', name: POWERS.chin.name });
+      return;
+    }
     if (f.state === 'grab') f.releaseGrab();
     if (f.weapon && chance(0.6)) f.dropWeapon(this);
     f.knockDown(type);
