@@ -92,10 +92,12 @@ export class InputManager {
       inp.body = this.btn(p, B.L1);
       inp.power = inp.r2 > 0.35;
       inp.kickMod = this.btn(p, B.R1);
-      inp.pullCombo = this.btn(p, B.L1) && this.btn(p, B.R1);
+      inp.pullCombo = false;
+      const sigEdge = (this.btnPressed(p, B.R1) && this.btn(p, B.L1)) || (this.btnPressed(p, B.L1) && this.btn(p, B.R1));
       const P = inp.pressed;
       const sq = this.btnPressed(p, B.SQUARE), tr = this.btnPressed(p, B.TRIANGLE), cr = this.btnPressed(p, B.CROSS), ci = this.btnPressed(p, B.CIRCLE);
-      if (inp.kickMod && !inp.body) {
+      if (sigEdge) P.signature = true;
+      else if (inp.kickMod && !inp.body) {
         P.kick = sq ? 'front' : tr ? 'high' : cr ? 'low' : ci ? 'knee' : null;
         if (!P.kick) delete P.kick;
       } else {
@@ -126,7 +128,7 @@ export class InputManager {
       inp.block = k.has('Space');
       inp.power = k.has('ShiftLeft') || k.has('ShiftRight');
       inp.body = k.has('KeyV');
-      inp.pullCombo = k.has('KeyV') && inp.power;
+      inp.pullCombo = false;
       inp.l2 = k.has('KeyQ') ? 1 : 0; inp.r2 = k.has('KeyE') ? 1 : 0;
       const P = inp.pressed;
       P.jab = kp.has('KeyJ');
@@ -141,6 +143,7 @@ export class InputManager {
       P.dodge = kp.has('KeyF');
       P.interact = kp.has('KeyG');
       P.taunt = kp.has('KeyT');
+      P.signature = kp.has('KeyR');
       const T = [];
       const kmap = [['ArrowUp', 'U'], ['ArrowDown', 'D'], ['ArrowLeft', 'L'], ['ArrowRight', 'R'], ['KeyJ', 'SQ'], ['KeyI', 'TR'], ['KeyK', 'X'], ['KeyL', 'O'], ['KeyV', 'L1'], ['KeyB', 'R1'], ['Space', 'L2'], ['ShiftLeft', 'R2']];
       for (const [kc, tk] of kmap) if (kp.has(kc)) T.push(tk);

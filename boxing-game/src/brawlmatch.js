@@ -1,6 +1,7 @@
 // No-rules brawl: one continuous fight until a knockout.
 import * as THREE from 'three';
 import { Brawler } from './brawler.js';
+import { KICKS, SPECIALS } from './moves.js';
 import { blankInput } from './fighter.js';
 import { BrawlAI } from './brawlai.js';
 import { World, FLOOR_Y, RING_Y } from './world.js';
@@ -11,8 +12,19 @@ import { clamp, rand, chance } from './mathutil.js';
 const V = THREE.Vector3;
 
 function newStats() {
-  return { thrown: 0, landed: 0, dmg: 0, counters: 0, blocked: 0, kd: 0, weaponHits: 0, throws: 0, ringouts: 0, dives: 0, perfect: 0, parries: 0, tables: 0 };
+  return { thrown: 0, landed: 0, dmg: 0, counters: 0, blocked: 0, kd: 0, weaponHits: 0, throws: 0, ringouts: 0, dives: 0, perfect: 0, parries: 0, tables: 0, kicks: 0, combos: 0, secrets: 0, signatures: 0 };
 }
+
+// named combos: sequences of landed attacks
+export const COMBOS = [
+  { name: 'Двойка-тройка', seq: ['jab', 'cross', 'lhook'], effect: 'daze' },
+  { name: 'Мельница', seq: ['lhook', 'rupper'], effect: 'dmg', bonus: 8 },
+  { name: 'Тайский клинч', seq: ['k_knee', 'k_knee'], effect: 'daze', bonus: 6 },
+  { name: 'Ножницы', seq: ['jab', 'k_high'], effect: 'dmg', bonus: 10 },
+  { name: 'Палач', seq: ['cross', 'cross', 'k_front'], effect: 'push', bonus: 6 },
+  { name: 'Гроза', seq: ['jab', 'jab', 'cross', 'rupper'], effect: 'daze', bonus: 10 },
+  { name: 'Подкос', seq: ['k_low', 'k_low'], effect: 'dmg', bonus: 6 },
+];
 
 export class BrawlMatch {
   constructor(defs, weaponIds, controllers, settings) {
@@ -31,6 +43,12 @@ export class BrawlMatch {
     this.getups = [null, null];
     this.result = null;
     this.itemSerial = 1;
+    this.rounds = settings.rounds || 3;
+    this.toWin = Math.ceil(this.rounds / 2);
+    this.round = 1;
+    this.wins = [0, 0];
+    this.hitLog = [[], []];
+    this.tug = null;
     this.poseAll(0);
   }
 
@@ -52,7 +70,8 @@ export class BrawlMatch {
     this.phaseT += dt;
     if (this.phase === 'intro') {
       for (const f of this.fighters) f.update(dt, blankInput(), this.opp(f), this);
-      if (this.phaseT > 4.5 || this.skipIntro) {
+      if (this.phaseT > (this.round > 1 ? 2.6 : 4.5) || this.skipIntro) {
+        this.skipIntro = false;
         this.setPhase('fight');
         for (const f of this.fighters) { f.forcedMove = null; f.setState('idle'); }
         this.emit({ type: 'bell', count: 1 });
@@ -78,14 +97,22 @@ export class BrawlMatch {
         const ev = f.checkPunch(this.opp(f));
         if (ev) this.handlePunch(ev);
         if (f.state === 'swing') this.checkSwing(f);
+        if (f.state === 'kick') this.checkKick(f);
+        if (f.state === 'special') this.checkSpecial(f);
       }
+      this.updateTug(dt, inputs);
       this.updateItems(dt);
       if (this.phase === 'ko' && this.phaseT > 1.4 && this.result && !this.result.celebrating) {
         const w = this.result.winner;
         this.result.celebrating = true;
         if (!w.isDown && !w.airborne) { w.punch = null; w.swing = null; w.setState('scripted'); w.forcedMove = { target: null, faceYaw: w.yaw }; w.celebrate = 0.01; }
       }
-      if (this.phase === 'ko' && this.phaseT > 5) this.setPhase('result');
+      if (this.phase === 'ko' && this.phaseT > 4.5) {
+        const wi = this.idx(this.result.winner);
+        this.wins[wi]++;
+        if (this.wins[wi] >= this.toWin) { this.result.final = true; this.setPhase('result'); }
+        else this.nextRound();
+      }
     }
     if (this.phase === 'result') {
       for (const f of this.fighters) f.update(dt, blankInput(), this.opp(f), this);
@@ -138,6 +165,7 @@ export class BrawlMatch {
     if (ev.type === 'block') { this.stats[1 - ai].blocked++; this.emit(ev); return; }
     st.landed++; st.dmg += ev.dmg;
     if (ev.counter) st.counters++;
+    this.gainSig(att, def, ev.dmg * 0.32);
     if (ev.punch.crit) { ev.crit = true; this.slow(0.3, 0.3); }
     this.emit(ev);
     if (def.koed) return;
@@ -145,6 +173,7 @@ export class BrawlMatch {
     if (this.tryRingOut(att, def, ev.dmg, ev.punch.power || ev.punch.crit)) return;
     if (ev.knockdown) this.knockDown(def, att, ev.knockdown);
     else if (ev.daze) def.startDaze(ev.daze, this);
+    if (!def.koed && !def.isDown && !def.airborne) this.logHit(att, ev.punch.def.id);
     else if (ev.dmg > 16 && !ev.punch.body) this.slow(0.5, 0.2);
   }
 
@@ -167,7 +196,7 @@ export class BrawlMatch {
   // ---------------------------------------------------------------- weapons
   spawnWeapon(f, id) {
     const def = WEAPONS[id];
-    const it = { id: this.itemSerial++, def, hp: def.hp, pos: f.pos.clone(), yaw: 0, held: null, onGround: false, owner: f };
+    const it = { id: this.itemSerial++, def, hp: Math.random() < 0.5 ? 1 : 2, pos: f.pos.clone(), yaw: 0, held: null, onGround: false, owner: f };
     this.world.items.push(it);
     return it;
   }
@@ -207,7 +236,9 @@ export class BrawlMatch {
       this.damageWeapon(f, 1);
       return;
     }
+    if (f.rageT > 0) raw *= 1.4;
     const res = o.receiveWeapon(f, raw, s.heavy, hitPt, this);
+    this.gainSig(f, o, raw * 0.6);
     this.stats[ai].weaponHits++; this.stats[ai].landed++; this.stats[ai].dmg += raw;
     this.emit({ type: 'weaponHit', attacker: f, defender: o, point: hitPt, weapon: s.def.id, raw, heavy: s.heavy, crit: s.crit, dazed: !!res.daze, ko: o.koed });
     this.damageWeapon(f, 1);
@@ -325,6 +356,7 @@ export class BrawlMatch {
 
   onKO(f, by) {
     if (this.result) return;
+    if (this.tug) { const T = this.tug; this.tug = null; T.att.chokeTarget = null; for (const x of [T.att, T.def]) if (x !== f) x.setState('idle'); }
     const winner = by && by !== f ? by : this.opp(f);
     f.punch = null; f.swing = null;
     if (f.state === 'grab') f.releaseGrab();
@@ -335,5 +367,220 @@ export class BrawlMatch {
     this.slow(0.2, 1.2);
     this.emit({ type: 'ko', winner, loser: f });
     this.setPhase('ko');
+  }
+
+  // ---------------------------------------------------------------- rounds
+  nextRound() {
+    this.round++;
+    this.result = null;
+    this.tug = null;
+    this.getups = [null, null];
+    this.world.items.length = 0;
+    this.hitLog = [[], []];
+    const keepSig = this.fighters.map((f) => f.sig || 0);
+    for (let i = 0; i < 2; i++) {
+      const f = this.fighters[i];
+      f.resetFight(); f.resetBrawl();
+      f.sig = keepSig[i];
+      f.place(i === 0 ? -1.3 : 1.3, i === 0 ? 0.2 : -0.2, i === 0 ? Math.PI / 2 : -Math.PI / 2);
+      f.setState('scripted'); f.forcedMove = { target: null, faceYaw: f.yaw };
+    }
+    this.setPhase('intro');
+    this.emit({ type: 'roundStart', round: this.round, wins: [...this.wins] });
+  }
+
+  // ---------------------------------------------------------------- exhaustion
+  collapse(f) {
+    if (f.isDown || f.koed) return;
+    f.knockDown('knee');
+    f.kdTotal = Math.max(0, f.kdTotal - 1);
+    f.quickUp = 2.2;
+    f.stamina = 0;
+    f.gassed = true;
+    this.emit({ type: 'collapse', fighter: f });
+    this.onDown(f, 'gassed');
+  }
+
+  // ---------------------------------------------------------------- generic raw hits (kicks / specials)
+  rawHit(att, def, raw, opts) {
+    const ai = this.idx(att);
+    if (att.rageT > 0) raw *= 1.4;
+    if (opts.crit) raw *= 1.6;
+    const res = def.receiveWeapon(att, raw, !!opts.heavy, opts.point, this);
+    this.stats[ai].landed++; this.stats[ai].dmg += raw;
+    this.gainSig(att, def, raw);
+    return res;
+  }
+
+  gainSig(att, def, raw) {
+    att.sig = Math.min(100, (att.sig || 0) + raw * 0.9);
+    def.sig = Math.min(100, (def.sig || 0) + raw * 0.55);
+  }
+
+  blockedBy(def, att, low) {
+    const toAtt = new V().subVectors(att.pos, def.pos).setY(0).normalize();
+    const facing = toAtt.dot(def.forward(new V())) > 0.35;
+    if (!facing || def.isDown || !(def.state === 'idle' || def.state === 'hit')) return false;
+    if (def.blockAmt < 0.55) return false;
+    return low ? def.blockLow > 0.5 : true;
+  }
+
+  parried(def, att) {
+    const toAtt = new V().subVectors(att.pos, def.pos).setY(0).normalize();
+    return def.parryT > 0 && toAtt.dot(def.forward(new V())) > 0.3 && !def.isDown;
+  }
+
+  checkKick(f) {
+    const k = f.kick;
+    if (!k || k.phase !== 'ext' || k.hit || !f.kickPoint) return;
+    const o = this.opp(f);
+    if (Brawler.untouchable(o) || o.isDown) return;
+    const p = f.kickPoint;
+    let hit = false;
+    if (k.def.target === 'head') hit = p.distanceTo(o.pose.head) < 0.26;
+    else if (k.def.target === 'legs') hit = Math.hypot(p.x - o.pos.x, p.z - o.pos.z) < 0.42 && Math.abs(p.y - o.pos.y) < 0.5;
+    else hit = p.distanceTo(o.pose.bodyPoint) < 0.34 || p.distanceTo(o.pose.chest) < 0.32;
+    if (!hit) return;
+    k.hit = true;
+    const ai = this.idx(f);
+    this.stats[ai].thrown++; this.stats[ai].kicks++;
+    if (this.parried(o, f)) {
+      f.startDaze(1.3, this); o.counterWindow = 1;
+      this.slow(0.35, 0.35);
+      this.emit({ type: 'parry', fighter: o, attacker: f, point: p.clone() });
+      return;
+    }
+    let raw = k.def.dmg * (0.8 + 0.4 * f.s.power);
+    if (this.blockedBy(o, f, k.type === 'low')) {
+      raw *= 0.35; o.stamina -= 10;
+      o.applyHP(raw * 0.5, this, f);
+      this.emit({ type: 'kickBlock', fighter: o, attacker: f, point: p.clone() });
+      return;
+    }
+    const res = this.rawHit(f, o, raw, { heavy: k.type === 'high', point: p, crit: k.crit });
+    this.emit({ type: 'kickHit', attacker: f, defender: o, kick: k.type, name: k.def.name, point: p.clone(), raw });
+    if (o.koed) return;
+    this.logHit(f, k.def.id);
+    if (k.type === 'low') { o.quickUp = 1.4; this.knockDown(o, f, 'back'); return; }
+    if (k.type === 'front') {
+      const dir = new V().subVectors(o.pos, f.pos).setY(0).normalize();
+      o.walk.copy(dir).multiplyScalar(3.2);
+      if (this.tryRingOut(f, o, raw + 6, true)) return;
+    }
+    if (res.knockdown) this.knockDown(o, f, 'back');
+    else if (res.daze) o.startDaze(res.daze, this);
+  }
+
+  checkSpecial(f) {
+    const s = f.sp;
+    if (!s || s.phase !== 'ext' || s.hit) return;
+    const o = this.opp(f);
+    if (o.isDown || Brawler.untouchable(o)) return;
+    const p = f.specialStrikePoint();
+    if (!p) return;
+    const tgt = s.def.target === 'head' ? o.pose.head : s.def.target === 'low' ? o.pose.pelvis : o.pose.bodyPoint;
+    if (p.distanceTo(tgt) > (s.def.target === 'head' ? 0.3 : 0.36)) return;
+    s.hit = true;
+    if (this.parried(o, f)) {
+      f.startDaze(s.def.signature ? 2.0 : 1.3, this); o.counterWindow = 1;
+      if (s.def.signature) f.sig = 0;
+      this.slow(0.3, 0.5);
+      this.emit({ type: s.def.signature ? 'sigCounter' : 'parry', fighter: f, by: o, attacker: f, point: p.clone() });
+      return;
+    }
+    if (this.blockedBy(o, f, false) && s.id !== 'lowblow' && s.id !== 'headbutt') {
+      o.stamina -= 15;
+      this.emit({ type: s.def.signature ? 'sigFail' : 'kickBlock', fighter: s.def.signature ? f : o, attacker: f, reason: 'block', point: p.clone() });
+      if (s.def.signature) f.startDaze(0.9, this);
+      return;
+    }
+    const raw = s.def.dmg * (0.85 + 0.3 * f.s.power);
+    const res = this.rawHit(f, o, raw, { heavy: true, point: p, crit: s.crit });
+    if (s.id === 'headbutt') f.applyHP(2, this, o);
+    if (s.def.signature) this.stats[this.idx(f)].signatures++;
+    this.emit({ type: 'specialHit', attacker: f, defender: o, id: s.id, name: s.def.name, point: p.clone(), raw, signature: !!s.def.signature });
+    this.slow(s.def.signature ? 0.2 : 0.4, s.def.signature ? 0.8 : 0.3);
+    if (o.koed) return;
+    if (s.def.knockdown || res.knockdown) { if (!this.tryRingOut(f, o, raw, true)) this.knockDown(o, f, 'back'); }
+    else if (s.def.daze) { o.stunImmune = 0; if (o.state !== 'dazed') o.startDaze(s.def.daze, this); }
+    else if (res.daze) o.startDaze(res.daze, this);
+  }
+
+  // ---------------------------------------------------------------- combos
+  logHit(f, id) {
+    const i = this.idx(f);
+    const log = this.hitLog[i];
+    const now = this.time;
+    log.push({ id, at: now });
+    while (log.length && now - log[0].at > 2.2) log.shift();
+    for (const C of COMBOS) {
+      const n = C.seq.length;
+      if (log.length < n) continue;
+      const tail = log.slice(-n);
+      let ok = true;
+      for (let k = 0; k < n; k++) { if (tail[k].id !== C.seq[k]) ok = false; if (k && tail[k].at - tail[k - 1].at > 1.0) ok = false; }
+      if (!ok) continue;
+      log.length = 0;
+      const o = this.opp(f);
+      this.stats[i].combos++;
+      if (C.bonus) o.applyHP(C.bonus, this, f);
+      this.gainSig(f, o, 10);
+      this.emit({ type: 'combo', fighter: f, name: C.name });
+      if (o.koed || o.isDown) return;
+      if (C.effect === 'daze' && o.state !== 'dazed') { o.stunImmune = 0; o.startDaze(1.6, this); }
+      if (C.effect === 'push') { const dir = new V().subVectors(o.pos, f.pos).setY(0).normalize(); if (!this.tryRingOut(f, o, 30, true)) o.walk.copy(dir).multiplyScalar(4); }
+      return;
+    }
+  }
+
+  // ---------------------------------------------------------------- signature choke: shared tug-of-war bar
+  startTug(att, def) {
+    if (att.state === 'grab') att.releaseGrab();
+    att.punch = null; def.punch = null; att.swing = null; def.swing = null; att.kick = null; def.kick = null;
+    if (def.weapon) def.dropWeapon(this);
+    att.setState('choke'); def.setState('choked');
+    att.chokeTarget = def;
+    this.tug = { att, def, pos: 0, t: 0, cpuAcc: [0, 0] };
+    this.stats[this.idx(att)].signatures++;
+    this.slow(0.4, 0.4);
+    this.emit({ type: 'sigStart', fighter: att, id: 'choke', name: 'Медвежьи объятия' });
+    this.emit({ type: 'tugStart', att, def });
+  }
+
+  updateTug(dt, inputs) {
+    const T = this.tug;
+    if (!T) return;
+    T.t += dt;
+    const ai = this.idx(T.att), di = this.idx(T.def);
+    const presses = [0, 0];
+    for (const i of [ai, di]) {
+      const c = this.controllers[i];
+      if (c.type === 'cpu') {
+        const rate = { easy: 5, normal: 7.5, hard: 9.5, legend: 11 }[c.ai.diffKey] || 7.5;
+        T.cpuAcc[i] += dt * rate * (0.8 + Math.random() * 0.4);
+        while (T.cpuAcc[i] >= 1) { T.cpuAcc[i] -= 1; presses[i]++; }
+      } else {
+        const inp = inputs[i];
+        if (inp && inp.pressed && inp.pressed.jab) presses[i]++;
+      }
+    }
+    T.pos += presses[ai] - presses[di];
+    if (presses[ai] || presses[di]) this.emit({ type: 'tugPress', pos: T.pos });
+    const done = T.pos >= 20 ? 'att' : T.pos <= -20 ? 'def' : T.t > 14 ? (T.pos >= 0 ? 'att' : 'def') : null;
+    if (!done) return;
+    const { att, def } = T;
+    this.tug = null;
+    att.chokeTarget = null;
+    att.setState('idle'); def.setState('idle'); def.poseLift = 0;
+    if (done === 'att') {
+      def.applyHP(26 + 6 * att.s.power, this, att);
+      this.emit({ type: 'tugEnd', winner: att, loser: def, att: true });
+      if (!def.koed) { def.stunImmune = 0; this.knockDown(def, att, 'back'); }
+    } else {
+      this.emit({ type: 'tugEnd', winner: def, loser: att, att: false });
+      att.startDaze(1.6, this);
+      const dir = new V().subVectors(def.pos, att.pos).setY(0).normalize();
+      def.walk.copy(dir).multiplyScalar(1.5);
+    }
   }
 }

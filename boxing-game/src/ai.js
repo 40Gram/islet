@@ -186,6 +186,7 @@ export class AIController {
   }
 
   press(inp, tok) {
+    if (tok.startsWith('k:')) { inp.pressed.kick = tok.slice(2); return; }
     let body = false, power = false, id = tok;
     if (tok.startsWith('b:')) { body = true; id = tok.slice(2); }
     if (tok.startsWith('p:')) { power = true; id = tok.slice(2); }

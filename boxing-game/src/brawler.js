@@ -37,6 +37,9 @@ export class Brawler extends Fighter {
     this.swing = null;
     this.landing = 0;
     this.koed = false;
+    this.kick = null; this.sp = null; this.spin = 0; this.poseLift = 0;
+    this.rageT = 0; this.rageUsed = false; this.lowblowUsed = false;
+    this.tokBuf = []; this.gassedT = 0; this.slamDmg = 0;
   }
 
   get isDown() { return this.state === 'down' || this.state === 'getup' || this.state === 'out'; }
@@ -61,6 +64,8 @@ export class Brawler extends Fighter {
     const blockEdge = inp.block && !this.prevBlock;
     this.prevBlock = inp.block;
     if (blockEdge && (this.state === 'idle' || this.state === 'hit')) this.parryT = 0.16;
+    if (this.state !== 'special') this.spin = 0;
+    if (this.preMoves(dt, inp, opp, ctx)) { this.springs(dt); return; }
 
     switch (this.state) {
       case 'dazed': this.updateDazed(dt, inp, opp); this.springs(dt); this.updateVertical(dt, ctx); return;
@@ -73,6 +78,9 @@ export class Brawler extends Fighter {
       case 'perched': this.updatePerched(dt, inp, opp, ctx); this.springs(dt); return;
       case 'pull': this.updatePull(dt, ctx); this.springs(dt); this.updateVertical(dt, ctx); return;
       case 'swing': this.updateSwing(dt, inp, opp, ctx); this.springs(dt); this.updateVertical(dt, ctx); return;
+      case 'kick': this.updateKick(dt, inp, opp, ctx); this.springs(dt); this.updateVertical(dt, ctx); return;
+      case 'special': this.updateSpecial(dt, inp, opp, ctx); this.springs(dt); return;
+      case 'choke': case 'choked': this.updateChoke(dt, opp); this.springs(dt); return;
       case 'down': this.downT += dt; break;
       default: break;
     }
@@ -147,16 +155,6 @@ export class Brawler extends Fighter {
       }
     }
     const zone = this.zone;
-    // pull own weapon from under the ring
-    if (zone === 'floor' && !this.weaponOut && this.weaponCD <= 0) {
-      for (const sp of W.weaponSpots) {
-        if (Math.hypot(sp.pos.x - this.pos.x, sp.pos.z - this.pos.z) < 1.0) {
-          this.setState('pull'); this.pullItem = null; this.pullT = 0.95;
-          ctx && ctx.emit({ type: 'pullStart', fighter: this });
-          return true;
-        }
-      }
-    }
     if (zone === 'ring') {
       const ci = W.nearCorner(this.pos, 0.85);
       if (ci >= 0) { this.startClimb(ci); return true; }
@@ -176,7 +174,8 @@ export class Brawler extends Fighter {
   // ----------------------------------------------------------------- dodge
   startDodge(inp, opp, ctx) {
     let mx = inp.moveX, my = inp.moveY;
-    if (Math.hypot(mx, my) < 0.3) { mx = 0; my = -1; }
+    this.rolling = Math.hypot(mx, my) >= 0.3;
+    if (!this.rolling) { mx = 0; my = -1; }
     const fwd = this.forward(t1), lft = this.left(t2);
     const dir = new V().addScaledVector(fwd, my).addScaledVector(lft, -mx).normalize();
     this.dodgeDir = dir;
@@ -219,7 +218,9 @@ export class Brawler extends Fighter {
     const fwd = this.forward(t1), lft = this.left(t2);
     const lx = this.dodgeDir.dot(lft), lz = this.dodgeDir.dot(fwd);
     this.lean.x = approach(this.lean.x, clamp(lx * 1.2, -1, 1), 18, dt);
-    this.lean.d = approach(this.lean.d, lz > 0.3 ? 0.6 : 0.25, 18, dt);
+    this.lean.d = approach(this.lean.d, this.rolling ? 1 : lz > 0.3 ? 0.6 : 0.25, 18, dt);
+    // a roll tucks the whole body down low
+    this.poseLift = this.rolling ? -0.32 * Math.sin(Math.PI * Math.min(1, k)) : 0;
     this.lean.b = approach(this.lean.b, lz < -0.3 ? -0.6 : 0, 18, dt);
     this.updateFacing(dt, opp);
     this.walk.copy(this.dodgeDir).multiplyScalar(sp);
@@ -405,7 +406,8 @@ export class Brawler extends Fighter {
       this.setState('idle');
       return;
     }
-    let dmg = this.airKind === 'ringout' ? 12 : 6;
+    let dmg = this.slamDmg || (this.airKind === 'ringout' ? 12 : 6);
+    this.slamDmg = 0;
     if (table) dmg += 15;
     dmg += Math.max(0, speed - 5) * 1.5;
     this.applyHP(dmg, ctx, this.airBy);
@@ -558,7 +560,10 @@ export class Brawler extends Fighter {
   // ----------------------------------------------------------------- weapons
   updatePull(dt, ctx) {
     this.stateT += dt;
-    this.lean.d = approach(this.lean.d, 0.9, 8, dt);
+    const k = this.stateT / this.pullT;
+    // squat down, reach under the apron, come back up with the weapon
+    this.poseLift = -0.42 * smooth(Math.min(1, k / 0.3)) * (1 - smooth((k - 0.72) / 0.28)) * (this.pullItem ? 0.6 : 1);
+    this.lean.d = approach(this.lean.d, k < 0.75 ? 0.9 : 0.2, 8, dt);
     this.blockAmt = approach(this.blockAmt, 0, 10, dt);
     if (this.stateT >= this.pullT) {
       if (this.pullItem) {
@@ -655,7 +660,7 @@ export class Brawler extends Fighter {
   }
 
   static untouchable(o) {
-    return o.iframes > 0 || o.getupInv > 0 || o.state === 'traverse' || o.state === 'climb' || o.state === 'perched' || (o.state === 'airborne' && !o.diving) || o.koed;
+    return o.iframes > 0 || o.getupInv > 0 || o.state === 'choke' || o.state === 'choked' || o.state === 'traverse' || o.state === 'climb' || o.state === 'perched' || (o.state === 'airborne' && !o.diving) || o.koed;
   }
 
   checkPunch(opp) {
@@ -713,7 +718,7 @@ export class Brawler extends Fighter {
     const thr = this.stunThreshold;
     const blocked = ev.type === 'block';
     if (ev.attacker.counterWindowUsed) { ev.dmg *= 1.0; }
-    this.applyHP(ev.dmg * (blocked ? 0.08 : HP_PER_DMG), ev.ctx, ev.attacker);
+    this.applyHP(ev.dmg * (blocked ? 0.08 : HP_PER_DMG) * (ev.attacker.rageT > 0 ? 1.4 : 1), ev.ctx, ev.attacker);
     if (!blocked && !ev.knockdown && !this.koed && this.state !== 'dazed' && this.stunImmune <= 0 && (this.stun > thr * 0.62 || ev.crit)) {
       ev.daze = clamp(1.2 + this.stun / thr * 1.2, 1.2, 2.6);
     }
@@ -723,10 +728,12 @@ export class Brawler extends Fighter {
   // ----------------------------------------------------------------- pose additions
   computePose(opp, time, dt) {
     // dive & perched & climbing tweaks drive generic pose parameters
-    const savedFall = this.fall;
+    const savedFall = this.fall, savedYaw = this.yaw;
     if (this.state === 'airborne' && this.diving) { this.fall = 0; }
+    if (this.spin) this.yaw += this.spin;
     super.computePose(opp, time, dt);
-    this.fall = savedFall;
+    this.fall = savedFall; this.yaw = savedYaw;
+    this.poseMoves(opp);
     const P = this.pose;
     const fwd = this.forward(t1), lft = this.left(t2);
     if (this.state === 'airborne' && this.diving) {
@@ -751,7 +758,25 @@ export class Brawler extends Fighter {
       if (!lead) return grip.clone();
     }
     if (this.state === 'pull' && !this.weapon) {
+      const k = this.stateT / this.pullT;
+      if (!this.pullItem && !isLead) {
+        // rear hand digs deep under the ring apron
+        const dig = Math.sin(k * 14) * 0.04;
+        return new V().copy(this.pos).addScaledVector(fwd, 0.62 + dig).addScaledVector(lft, side * 0.12).setY(this.pos.y + 0.28 + 0.1 * smooth((k - 0.65) / 0.3));
+      }
+      if (!this.pullItem && isLead) return new V().copy(this.pos).addScaledVector(fwd, 0.5).addScaledVector(lft, side * 0.25).setY(this.pos.y + 0.95);
       return new V().copy(this.pose.chest).addScaledVector(fwd, 0.5).addScaledVector(lft, side * 0.18).addScaledVector(UP, -0.55);
+    }
+    if (this.state === 'special' && this.sp) {
+      const g = this.specialGlove(i, side, isLead, fwd, lft);
+      if (g) return g;
+    }
+    if (this.state === 'choke' && this.chokeTarget) {
+      const o = this.chokeTarget;
+      return new V().copy(o.pose.chest).addScaledVector(o.forward(new V()), -0.12).addScaledVector(lft, side * 0.1).addScaledVector(UP, isLead ? 0.05 : -0.1);
+    }
+    if (this.state === 'choked') {
+      return new V().copy(this.pose.chest).addScaledVector(fwd, 0.28).addScaledVector(lft, side * 0.2).addScaledVector(UP, 0.12 + 0.04 * Math.sin(time * 14 + side));
     }
     if (this.state === 'grab' && this.grabbed) {
       const o = this.grabbed;

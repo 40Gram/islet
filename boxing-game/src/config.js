@@ -56,6 +56,7 @@ export const ROSTER = [
     bio: 'Уличный боец старой школы. Не умеет сдаваться и любит работать на публику.',
     stats: { power: 74, speed: 72, stamina: 90, chin: 88, defense: 62, footwork: 70 },
     traits: ['heart', 'showman', 'engine'],
+    signature: 'choke',
     look: { height: 1.84, bulk: 0.95 },
   },
   {
@@ -63,6 +64,7 @@ export const ROSTER = [
     bio: 'Татуированный нокаутёр из подпольных боёв. Один точный удар — и свет гаснет.',
     stats: { power: 95, speed: 60, stamina: 70, chin: 86, defense: 64, footwork: 58 },
     traits: ['heavyHands', 'ironChin', 'finisher'],
+    signature: 'execution',
     look: { height: 1.9, bulk: 1.15 },
   },
   {
@@ -70,6 +72,7 @@ export const ROSTER = [
     bio: 'Чемпион тайского бокса. Ловит на встречных и уходит от ударов, будто их не было.',
     stats: { power: 78, speed: 94, stamina: 84, chin: 70, defense: 90, footwork: 92 },
     traits: ['counterMaster', 'quickHands', 'slick'],
+    signature: 'cobra',
     look: { height: 1.76, bulk: 1.0 },
   },
 ];

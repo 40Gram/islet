@@ -1,6 +1,7 @@
 // CPU brain for the brawl: boxing core + navigation, weapons, grabs, throws, dives, dodges.
 import * as THREE from 'three';
 import { AIController } from './ai.js';
+import './moves.js';
 import { blankInput } from './fighter.js';
 import { APRON, ROPE } from './world.js';
 import { rand, chance, clamp } from './mathutil.js';
@@ -43,10 +44,11 @@ export class BrawlAI extends AIController {
     this.decideT -= dt; this.actT -= dt;
     if (!opp) return inp;
     const st = f.state;
-    if (['down', 'getup', 'out', 'scripted', 'airborne', 'traverse', 'climb', 'pull'].includes(st)) return inp;
+    if (['down', 'getup', 'out', 'scripted', 'airborne', 'traverse', 'climb', 'pull', 'choke', 'choked', 'kick', 'special'].includes(st)) return inp;
     if (st === 'grabbed') { inp.cpuEscape = 0.6 + d.combo * 1.6; return inp; }
     if (st === 'dazed') { if (chance(0.25 + d.combo * 0.3)) inp.pressed.jab = true; return inp; }
     if (st === 'grab') {
+      if (f.stateT > 0.3 && chance(0.02)) { inp.secret = 'hipthrow'; return inp; }
       if (f.stateT > rand(0.25, 0.7)) {
         // throw toward the nearest ropes if close, otherwise toward the ring center
         const n = W.ropeNormal(opp.pos.x, opp.pos.z);
@@ -145,7 +147,7 @@ export class BrawlAI extends AIController {
       } else {
         let best = null, bd = 1e9;
         for (const sp of W.weaponSpots) { const dd = f.pos.distanceTo(sp.pos); if (dd < bd) { bd = dd; best = sp; } }
-        if (this.goTo(inp, best.pos, 0.6)) { inp.pressed.interact = true; this.goal = null; }
+        if (this.goTo(inp, best.pos, 0.6)) { inp.secret = 'weapon'; this.goal = null; }
         return this.defendWhileMoving(inp, opp, dist);
       }
     }
@@ -169,10 +171,24 @@ export class BrawlAI extends AIController {
       inp.pressed.interact = true;
       return inp;
     }
-    if (dist < 0.9 && f.state === 'idle' && this.actT <= 0 && chance(0.004 + d.combo * 0.004)) {
+    if (dist < 0.9 && f.state === 'idle' && this.actT <= 0 && chance(0.0012 + d.combo * 0.001)) {
       inp.pressed.interact = true; this.actT = 3;
       return inp;
     }
+
+    // ------------------------------------------------ signature attack when the meter is full
+    if ((f.sig || 0) >= 100 && f.state === 'idle' && !opp.isDown && !opp.airborne && chance(0.03 + d.combo * 0.04)) {
+      const sigId = f.def.signature;
+      const ok = sigId === 'choke' ? dist < 0.95 : sigId === 'cobra' ? dist > 1.1 && dist < 2.8 : dist < 1.4;
+      if (ok) { inp.pressed.signature = true; return inp; }
+      if (sigId === 'choke' || sigId === 'execution') { this.goTo(inp, opp.pos, 0.8); return inp; }
+    }
+    // ------------------------------------------------ the odd dirty trick
+    if (f.state === 'idle' && dist < 1.0 && chance(0.0025 + d.combo * 0.002)) {
+      inp.secret = ['headbutt', 'backfist', 'lowblow', 'superman'][(Math.random() * 4) | 0];
+      return inp;
+    }
+    if (f.state === 'idle' && f.hp < 40 && !f.rageUsed && chance(0.01)) { inp.secret = 'rage'; return inp; }
 
     // ------------------------------------------------ boxing core
     inp = super.think(dt, opp);
@@ -180,6 +196,18 @@ export class BrawlAI extends AIController {
     // outside the ring the base AI's rope logic doesn't apply: clamp lateral drift
     if (myZone !== 'ring') inp.moveX *= 0.6;
     return inp;
+  }
+
+  pickCombo(pool) {
+    const c = super.pickCombo(pool);
+    // mix in kicks
+    const r = Math.random();
+    if (r < 0.12) return ['k:front'];
+    if (r < 0.2) return ['jab', 'k:high'];
+    if (r < 0.27) return ['k:low'];
+    if (r < 0.34 && this.dist < 0.9) return ['k:knee', 'k:knee'];
+    if (r < 0.4) return ['cross', 'cross', 'k:front'];
+    return c;
   }
 
   defendWhileMoving(inp, opp, dist) {

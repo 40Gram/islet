@@ -21,6 +21,8 @@ import { Audio } from './audio.js';
 import { injectCSS, el, esc, statRows, fmtClock, glyphs } from './ui.js';
 import { chance, clamp } from './mathutil.js';
 import { makeGradePass } from './grade.js';
+import { SECRETS, SIGNATURES, KICKS, discovered } from './moves.js';
+import { COMBOS } from './brawlmatch.js';
 
 // ------------------------------------------------------------------ settings
 function loadSettings() {
@@ -284,44 +286,47 @@ const render = {
     uiRoot.appendChild(s);
   },
   controls() {
+    const found = discovered();
+    const secretRows = SECRETS.map((x) => found.has(x.id)
+      ? `<div class="row"><b>${esc(x.name)}</b><span>${esc(x.pad)} · <i>${esc(x.kb)}</i></span></div>`
+      : `<div class="row"><b>???</b><span>Не открыт. Пробуй разные комбинации…</span></div>`).join('');
+    const combos = COMBOS.map((c) => `<div class="row"><b>${esc(c.name)}</b><span>${esc(c.seq.map((t) => ({ jab: '□', cross: '△', lhook: '✕', rupper: '○', k_front: 'R1+□', k_high: 'R1+△', k_low: 'R1+✕', k_knee: 'R1+○' }[t] || t)).join(' → '))}</span></div>`).join('');
+    const sigs = ROSTER.map((d) => `<div class="row"><b>${esc(d.nick)}: ${esc(SIGNATURES[d.signature].name)}</b><span>${esc(SIGNATURES[d.signature].desc)}</span></div>`).join('');
     const s = el('div', 'screen');
     s.innerHTML = `<div class="title">УПРАВЛЕНИЕ</div>
-    <div class="panel controls" style="margin-top:18px">
+    <div class="panel controls" style="margin-top:12px;max-height:84vh;overflow:auto">
       <div>
         <h3>ГЕЙМПАД (PS5 / PS4)</h3>
         <div class="row"><b>Левый стик</b><span>Передвижение (вверх — к сопернику)</span></div>
         <div class="row"><b>Правый стик</b><span>Уклоны корпусом: ◀ ▶, ▼ нырок, ▲ отклон</span></div>
         <div class="row"><b>□ · △</b><span>Джеб · Кросс</span></div>
-        <div class="row"><b>✕ · ○</b><span>Боковые удары</span></div>
-        <div class="row"><b>R2 + удар</b><span>Апперкот</span></div>
+        <div class="row"><b>✕ · ○</b><span>Боковой · Апперкот</span></div>
         <div class="row"><b>L1 + удар</b><span>В корпус</span></div>
-        <div class="row"><b>R1 + удар</b><span>Силовой удар (может выбить за канаты)</span></div>
+        <div class="row"><b>R2 + удар</b><span>Силовой удар (выбивает за канаты)</span></div>
+        <div class="row"><b>R1 + □ / △</b><span>Прямой ногой (толчок) / Хай-кик</span></div>
+        <div class="row"><b>R1 + ✕ / ○</b><span>Подсечка снизу / Колено</span></div>
         <div class="row"><b>L2</b><span>Блок. Нажать точно перед ударом — ПАРИРОВАНИЕ</span></div>
-        <div class="row"><b>R3 (нажать стик)</b><span>УВОРОТ рывком. Вовремя — КОНТРАТАКА</span></div>
-        <div class="row"><b>L3 (нажать стик)</b><span>ДЕЙСТВИЕ: захват, канаты, угол, оружие</span></div>
-        <div class="row"><b>Крестовина ▲</b><span>Дразнилка</span></div>
-        <div class="row"><b>Share / Touchpad</b><span>Камера</span></div>
+        <div class="row"><b>R3</b><span>Уворот; со стиком — ПЕРЕКАТ. Вовремя — КОНТРАТАКА</span></div>
+        <div class="row"><b>L3</b><span>Действие: захват, канаты, угол, подобрать / бросить оружие</span></div>
+        <div class="row"><b>L1 + R1</b><span>ФИРМЕННЫЙ приём (когда шкала полная)</span></div>
+        <div class="row"><b>Крестовина</b><span>Только для секретных комбинаций</span></div>
+        <h3 style="margin-top:12px">КЛАВИАТУРА</h3>
+        <div class="row"><b>WASD · Q/E · C/X</b><span>Ходьба · уклоны · нырок/отклон</span></div>
+        <div class="row"><b>J I K L</b><span>Джеб · Кросс · Боковой · Апперкот</span></div>
+        <div class="row"><b>H Y N M</b><span>Ногой · Хай-кик · Подсечка · Колено</span></div>
+        <div class="row"><b>Shift / V</b><span>Силовой / в корпус</span></div>
+        <div class="row"><b>Пробел · F · G · R</b><span>Блок · Уворот · Действие · Фирменный</span></div>
+        <div class="row"><b>Стрелки</b><span>Секретные комбинации · T дразнилка · Esc пауза</span></div>
       </div>
       <div>
-        <h3>КЛАВИАТУРА</h3>
-        <div class="row"><b>W A S D</b><span>Передвижение</span></div>
-        <div class="row"><b>Q / E · C / X</b><span>Уклоны · нырок / отклон</span></div>
-        <div class="row"><b>J · I · K · L</b><span>Джеб · Кросс · Боковые</span></div>
-        <div class="row"><b>U · O</b><span>Апперкоты</span></div>
-        <div class="row"><b>Shift / V + удар</b><span>Силовой / в корпус</span></div>
-        <div class="row"><b>Пробел</b><span>Блок / парирование</span></div>
-        <div class="row"><b>F</b><span>Уворот / контратака</span></div>
-        <div class="row"><b>G</b><span>Действие</span></div>
-        <div class="row"><b>T · Tab · Esc</b><span>Дразнилка · Камера · Пауза</span></div>
-        <h3 style="margin-top:12px">МЯСОРУБКА</h3>
-        <div style="opacity:.9;line-height:1.5">
-        • Действие у канатов — вылезти с ринга. У края ринга снаружи — залезть обратно.<br>
-        • Снаружи у ринга — достать СВОЁ оружие из-под ринга. Действие с оружием — бросить.<br>
-        • Действие в углу ринга — залезть на угол. Удар — ПРЫЖОК на соперника.<br>
-        • Действие вплотную — ЗАХВАТ. Направление + удар — БРОСОК (у канатов — за ринг).<br>
-        • Сильный удар у канатов выбивает соперника с ринга. Столы ломаются!<br>
-        • Оглушённый соперник пару секунд беззащитен — добивай!<br>
-        • Упал — держи L2 и R2 в зелёных зонах (Q / E), чтобы встать быстрее.</div>
+        <h3>СЕКРЕТНЫЕ ПРИЁМЫ (${[...found].length} / ${SECRETS.length})</h3>
+        ${secretRows}
+        <h3 style="margin-top:12px">КОМБО (попадания подряд)</h3>
+        ${combos}
+        <h3 style="margin-top:12px">ФИРМЕННЫЕ ПРИЁМЫ</h3>
+        ${sigs}
+        <div style="opacity:.85;margin-top:8px;line-height:1.45">Шкала «ФИРМЕННЫЙ» копится от ударов. Не в тот момент — приём сорвётся. Соперник может отбить его парированием или увернуться. Удушение решает перетягивание: жмите □ быстрее друга.<br>
+        Шкала сил кончилась — раунд проигран. Выносливость на нуле — боец падает отдышаться.</div>
       </div>
     </div>`;
     s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — назад'));
@@ -347,7 +352,9 @@ const render = {
     const s = el('div', 'screen');
     const a = ROSTER[app.sel[0].idx], b = ROSTER[app.sel[1].idx];
     s.innerHTML = `<div class="title">${esc(a.nick)} <span style="opacity:.5">vs</span> ${esc(b.nick)}</div><div class="sub">Бой без правил до нокаута</div>`;
-    const items = app.slots.some((x) => x.type === 'cpu') ? [settingsItems()[0]] : [];
+    const RND = [1, 3, 5];
+    const roundsItem = { label: 'Раунды', value: () => `${S.brawlRounds || 3} (до ${Math.ceil((S.brawlRounds || 3) / 2)} побед)`, onLeft: () => { S.brawlRounds = cycle(RND, S.brawlRounds || 3, -1); saveSettings(); }, onRight: () => { S.brawlRounds = cycle(RND, S.brawlRounds || 3, 1); saveSettings(); } };
+    const items = [roundsItem, ...(app.slots.some((x) => x.type === 'cpu') ? [settingsItems()[0]] : [])];
     drawMenu(s, [...items, { label: '▶  В БОЙ!', onSelect: () => startFight() }]);
     app.menuIndex = items.length; refreshMenu();
     s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — назад к выбору'));
@@ -358,13 +365,14 @@ const render = {
     h.innerHTML = `
       <div class="top">
         <div class="side left" id="side0"></div>
-        <div class="clock"><div class="rd">БЕЗ ПРАВИЛ</div><div class="tm" id="tm">0:00</div></div>
+        <div class="clock"><div class="rd" id="rdl">РАУНД 1</div><div class="tm" id="tm">0:00</div></div>
         <div class="side right" id="side1"></div>
       </div>
       <div class="pops"><div class="popcol" id="pop0"></div><div class="popcol right" id="pop1"></div></div>
       <div class="center" id="center"></div>
       <div class="prompt left" id="prompt0"></div><div class="prompt right" id="prompt1"></div>
       <div id="getup0"></div><div id="getup1"></div>
+      <div id="tug"></div>
       <div id="overlay"></div>`;
     uiRoot.appendChild(h);
     for (let i = 0; i < 2; i++) {
@@ -375,6 +383,8 @@ const render = {
         <div class="bars">
           <div class="b hpbar" id="hpb${i}"><i class="ghost" id="hpg${i}"></i><i class="v" id="hp${i}"></i></div>
           <div class="b thin st" id="st${i}"><i class="cap" id="stc${i}"></i><i class="v" id="stv${i}"></i></div>
+          <div class="sigrow"><span class="siglbl">ФИРМЕННЫЙ</span><div class="b thin sig" id="sg${i}"><i class="v" id="sgv${i}"></i></div></div>
+          <div class="dots" id="dots${i}"></div>
           <div class="status" id="stat${i}"></div>
         </div>`;
     }
@@ -484,7 +494,7 @@ async function startFight(same) {
   show('loadingFight');
   uiRoot.innerHTML = `<div class="screen">${LOGO}<div class="splash">Выход на арену…</div></div>`;
   const controllers = app.slots.map((sl) => (sl.type === 'cpu' ? { type: 'cpu', difficulty: S.difficulty } : { type: 'human', device: sl.device }));
-  const m = new BrawlMatch(defs, weapons, controllers, { difficulty: S.difficulty });
+  const m = new BrawlMatch(defs, weapons, controllers, { difficulty: S.difficulty, rounds: S.brawlRounds || 3 });
   const chs = await Promise.all(defs.map((d) => createCharacter(d.model, assetUrl)));
   for (let i = 0; i < 2; i++) { removeChar(i); chs[i].fighter = m.fighters[i]; app.chars[i] = chs[i]; scene.add(chs[i].root); }
   app.match = m;
@@ -644,10 +654,58 @@ function handleEvents() {
       case 'taunt': arena.cheer(0.4); break;
       case 'bell': audio.bell(e.count); break;
       case 'fightStart': centerMsg(`<div class="big gold">ДЕРИТЕСЬ!</div>`, 1500); audio.say('Деритесь!', { interrupt: true }); document.getElementById('overlay').innerHTML = ''; break;
+      case 'secret':
+        centerMsg(`<div class="big gold" style="font-size:64px">СЕКРЕТНЫЙ ПРИЁМ:<br>${esc(e.name.toUpperCase())}!</div>`, 1600);
+        audio.roar(0.8); arena.cheer(0.9);
+        if (e.id === 'rage') { audio.say('Он в ярости!', { interrupt: true }); impactFx(0.8); }
+        break;
+      case 'combo':
+        pop(m.idx(e.fighter), `КОМБО «${e.name}»!`, 'gold');
+        audio.roar(0.7); arena.cheer(0.8); impactFx(0.4);
+        break;
+      case 'kickStart': break;
+      case 'kickMiss': audio.whiff(0.8); break;
+      case 'kickHit': {
+        const di = m.idx(e.defender);
+        audio.punch(e.raw / 10, e.kick !== 'high', false);
+        hitFx(e.point, e.attacker.pose.pelvis, e.defender.pose.chest, e.raw / 10, false);
+        director.shake(0.02 + e.raw * 0.003);
+        rumbleFor(di, 0.8, 0.8, 150);
+        if (e.kick === 'high') { pop(1 - di, 'ХАЙ-КИК!', 'gold'); impactFx(0.5); }
+        if (e.kick === 'low') pop(1 - di, 'ПОДСЕЧКА!', 'small');
+        break;
+      }
+      case 'kickBlock': audio.punch(0.6, true, true); break;
+      case 'specialStart': if (e.id === 'execution') { audio.say('Казнь!', { interrupt: true }); } break;
+      case 'specialHit':
+        audio.punch(1.6, false, false); audio.roar(1.2); arena.cheer(1.3);
+        hitFx(e.point, e.attacker.pose.chest, e.defender.pose.head, e.raw / 9, true);
+        director.shake(0.1); impactFx(0.9);
+        centerMsg(`<div class="big ${e.signature ? 'red' : 'gold'}">${esc(e.name.toUpperCase())}!</div>`, 1500);
+        rumbleFor(m.idx(e.defender), 1, 1, 400);
+        break;
+      case 'sigStart':
+        centerMsg(`<div class="big gold" style="font-size:70px">ФИРМЕННЫЙ:<br>${esc(e.name.toUpperCase())}</div>`, 1400);
+        audio.roar(1); impactFx(0.6);
+        break;
+      case 'sigFail': pop(m.idx(e.fighter), e.reason === 'range' ? 'ФИРМЕННЫЙ: СЛИШКОМ ДАЛЕКО' : e.reason === 'block' ? 'ФИРМЕННЫЙ ЗАБЛОКИРОВАН' : 'ФИРМЕННЫЙ СОРВАЛСЯ', 'small'); break;
+      case 'sigCounter': pop(1 - m.idx(e.fighter), 'ФИРМЕННЫЙ ОТБИТ!', 'gold'); audio.roar(1); break;
+      case 'sigNotReady': break;
+      case 'tugStart': audio.say('Медвежьи объятия!', { interrupt: true }); break;
+      case 'tugPress': audio.tick(); break;
+      case 'tugEnd':
+        centerMsg(`<div class="big ${e.att ? 'red' : 'gold'}">${e.att ? 'ЗАДУШИЛ!' : 'ВЫРВАЛСЯ!'}</div>`, 1500);
+        audio.roar(1.2); arena.cheer(1.2);
+        break;
+      case 'collapse': pop(m.idx(e.fighter), 'ВЫДОХСЯ!', 'small'); arena.cheer(0.5); break;
+      case 'roundStart':
+        centerMsg(`<div class="big gold">РАУНД ${e.round}</div>`, 2200);
+        audio.bell(2); audio.say(`Раунд ${e.round}!`, { interrupt: true });
+        break;
       case 'ko':
         centerMsg(`<div class="big red">НОКАУТ!</div>`, 4500);
         audio.roar(1.8); arena.cheer(1.6); audio.bell(4);
-        audio.say(`Нокаут! Побеждает ${e.winner.def.nick}!`, { interrupt: true });
+        audio.say(`Нокаут! Раунд за ${e.winner.def.nick}!`, { interrupt: true });
         break;
     }
   }
@@ -665,6 +723,8 @@ function promptFor(f, opp) {
   const atk = dev && dev.type === 'kb' ? 'J' : '□';
   if (f.state === 'perched') return `${atk} — ПРЫЖОК на соперника · ${act} — спрыгнуть`;
   if (f.state === 'grab') return `Направление + ${atk} — БРОСОК`;
+  if (f.state === 'choke' || f.state === 'choked') return 'ЖМИ □ / J КАК МОЖНО БЫСТРЕЕ!';
+  if ((f.sig || 0) >= 100 && f.state === 'idle') return `${dev && dev.type === 'kb' ? 'R' : 'L1+R1'} — ФИРМЕННЫЙ: ${SIGNATURES[f.def.signature].name}`;
   if (f.state === 'grabbed') return 'Жми кнопки, чтобы вырваться!';
   if (f.state === 'dazed') return 'Оглушён! Жми кнопки!';
   if (f.state !== 'idle') return '';
@@ -673,9 +733,8 @@ function promptFor(f, opp) {
   if (opp && !opp.isDown && Math.hypot(opp.pos.x - f.pos.x, opp.pos.z - f.pos.z) < 0.95) return `${act} — ЗАХВАТ`;
   const z = f.zone;
   if (z === 'floor') {
-    for (const sp of W.weaponSpots) if (Math.hypot(sp.pos.x - f.pos.x, sp.pos.z - f.pos.z) < 1.0 && !f.weaponOut && f.weaponCD <= 0) return `${act} — достать из-под ринга: ${WEAPONS[f.weaponChoice].name}`;
     const outside = Math.max(Math.abs(f.pos.x), Math.abs(f.pos.z)) - (3.3);
-    if (outside < 0.6) return `${act} — залезть на ринг`;
+    if (outside < 0.6) return `${act} — залезть на ринг · под рингом что-то лежит…`;
   }
   if (z === 'apron') return `${act} — пролезть на ринг`;
   if (z === 'ring') {
@@ -696,6 +755,26 @@ function hudUpdate() {
     if (e) { if (prop === 'text') e.textContent = val; else if (prop === 'html') e.innerHTML = val; else e.style[prop] = val; }
   };
   set('tm', 'text', fmtClock(m.fightTime));
+  set('rdl', 'text', `РАУНД ${m.round} · ДО ${m.toWin} ${m.toWin === 1 ? 'ПОБЕДЫ' : 'ПОБЕД'}`);
+  // shared tug-of-war bar for the choke
+  const tugEl = document.getElementById('tug');
+  if (m.tug && tugEl) {
+    const T = m.tug;
+    if (!tugEl.firstChild) {
+      const [a, b] = m.fighters;
+      tugEl.innerHTML = `<div class="tug"><div class="tugtitle">МЕДВЕЖЬИ ОБЪЯТИЯ — ЖМИ □ (J) БЫСТРЕЕ!</div>
+        <div class="tugrow"><b class="tl">${esc(a.def.nick)}</b><div class="tugbar"><div class="tugfill" id="tugfill"></div><div class="tugmid"></div><div class="tugmark" id="tugmark"></div></div><b class="tr">${esc(b.def.nick)}</b></div>
+        <div class="tugsub" id="tugsub"></div></div>`;
+    }
+    // bar coordinate: -20 = fully to fighter 0 (left), +20 = fighter 1 (right)
+    const bar = m.idx(T.att) === 0 ? -T.pos : T.pos;
+    const pct = 50 + (bar / 20) * 50;
+    document.getElementById('tugmark').style.left = `${pct}%`;
+    const fill = document.getElementById('tugfill');
+    fill.style.left = `${Math.min(50, pct)}%`; fill.style.width = `${Math.abs(pct - 50)}%`;
+    fill.style.background = bar < 0 ? 'var(--red)' : 'var(--blue)';
+    document.getElementById('tugsub').textContent = `${Math.abs(T.pos)} / 20 · ${T.pos >= 0 ? T.att.def.nick + ' душит' : T.def.def.nick + ' вырывается'}`;
+  } else if (tugEl && tugEl.firstChild) tugEl.innerHTML = '';
   for (let i = 0; i < 2; i++) {
     const f = m.fighters[i], o = m.fighters[1 - i];
     set('hp' + i, 'width', `${Math.round(f.hp)}%`);
@@ -703,8 +782,14 @@ function hudUpdate() {
     set('hpg' + i, 'width', `${Math.round(f.ghostHP)}%`);
     set('stv' + i, 'width', `${Math.round(f.stamina)}%`);
     set('stc' + i, 'width', `${Math.round(f.maxStamina)}%`);
+    set('sgv' + i, 'width', `${Math.round(f.sig || 0)}%`);
+    const full = (f.sig || 0) >= 100;
+    if (c['sgf' + i] !== full) { c['sgf' + i] = full; const e = document.getElementById('sg' + i); if (e) e.classList.toggle('full', full); }
+    set('dots' + i, 'html', Array.from({ length: m.toWin }, (_, k) => `<i class="${k < m.wins[i] ? 'on' : ''}"></i>`).join(''));
     let status = '';
     if (f.state === 'dazed') status = `<span class="dz">ОГЛУШЁН ${Math.max(0, f.daze).toFixed(1)}с</span>`;
+    if (f.rageT > 0) status += `<span class="rg">ЯРОСТЬ ${f.rageT.toFixed(0)}с</span>`;
+    if ((f.sig || 0) >= 100) status += `<span class="cw">ФИРМЕННЫЙ ГОТОВ</span>`;
     else if (f.counterWindow > 0) status = '<span class="cw">КОНТРАТАКА ГОТОВА</span>';
     if (f.weapon) status += `<span class="wp">${esc(f.weapon.def.name)} ${'▮'.repeat(Math.max(0, f.weapon.hp))}</span>`;
     set('stat' + i, 'html', status);
@@ -733,9 +818,9 @@ function hudUpdate() {
 }
 
 function statLines(s) {
-  return [`${s.landed} / ${s.thrown}`, Math.round(s.dmg), s.counters, s.weaponHits, s.throws + s.ringouts, s.ringouts, s.dives, s.tables, s.parries, s.kd];
+  return [`${s.landed} / ${s.thrown}`, Math.round(s.dmg), s.kicks, s.combos, s.signatures, s.counters, s.weaponHits, s.ringouts, s.dives, s.tables, s.parries, s.kd];
 }
-const STAT_NAMES = ['Попаданий / ударов', 'Урон', 'Встречные', 'Удары оружием', 'Броски', 'Вылеты с ринга', 'Прыжки с угла', 'Сломано столов', 'Парирования', 'Нокдауны'];
+const STAT_NAMES = ['Попаданий / ударов', 'Урон', 'Удары ногами', 'Комбо', 'Фирменные', 'Встречные', 'Удары оружием', 'Вылеты с ринга', 'Прыжки с угла', 'Сломано столов', 'Парирования', 'Нокдауны'];
 
 function showResults() {
   const m = app.match;
@@ -746,7 +831,7 @@ function showResults() {
   const p = el('div', 'panel results');
   const rows = STAT_NAMES.map((n, i) => `<tr><td>${statLines(m.stats[0])[i]}</td><td class="k">${n}</td><td>${statLines(m.stats[1])[i]}</td></tr>`).join('');
   p.innerHTML = `<div class="sub">ПОБЕДИТЕЛЬ</div><div class="win">${esc(r.winner.def.name)} «${esc(r.winner.def.nick)}»</div>
-    <div class="how">${esc(r.method)} · ${fmtClock(r.time)}</div>
+    <div class="how">Счёт по раундам ${m.wins[0]} : ${m.wins[1]} · последний раунд — ${esc(r.method.toLowerCase())}, ${fmtClock(r.time)}</div>
     <table><tr><td style="font-size:18px">${esc(m.fighters[0].def.nick)}</td><td class="k">ИТОГИ</td><td style="font-size:18px">${esc(m.fighters[1].def.nick)}</td></tr>${rows}</table>`;
   s.appendChild(p);
   drawMenu(s, [

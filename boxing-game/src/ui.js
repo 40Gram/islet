@@ -137,6 +137,26 @@ canvas { display:block; }
 .getup.gl { left: 40px; } .getup.gr { right: 40px; }
 .card .weapon { margin-top: 8px; padding: 8px 10px; background: rgba(224,184,74,.12); border-left: 3px solid var(--gold); border-radius: 4px; display:flex; flex-direction:column; gap: 2px; }
 .card .weapon .lbl { font-size: 11px; letter-spacing: 2px; opacity: .8; } .card .weapon b { font-size: 18px; } .card .weapon span { font-size: 13px; opacity: .85; }
+
+.hud .sigrow { display:flex; align-items:center; gap: 6px; }
+.hud .side.right .sigrow { flex-direction: row-reverse; }
+.hud .siglbl { font-size: 10px; letter-spacing: 2px; opacity: .75; font-weight: 800; }
+.hud .b.sig { flex: 1; height: 6px; }
+.hud .sig i.v { background: linear-gradient(90deg,#7a4cff,#e0b84a); }
+.hud .sig.full i.v { background: linear-gradient(90deg,#ffd84a,#fff2b0); box-shadow: 0 0 12px #ffd84a; animation: pulse .6s infinite; }
+.hud .dots { display:flex; gap: 6px; } .hud .side.right .dots { justify-content:flex-end; }
+.hud .dots i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.6); }
+.hud .dots i.on { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 8px var(--gold); }
+.hud .status .rg { color: #ff4a3a; animation: pulse .4s infinite; }
+.tug { position:absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); width: 640px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; text-align:center; }
+.tugtitle { font-family: Impact, 'Arial Black', sans-serif; font-size: 24px; letter-spacing: 1px; color: var(--gold); animation: pulse .5s infinite; }
+.tugrow { display:flex; align-items:center; gap: 12px; margin-top: 10px; }
+.tugrow b { width: 90px; font-size: 16px; } .tugrow .tl { color: #ff8080; text-align:right; } .tugrow .tr { color: #8ab8ff; text-align:left; }
+.tugbar { position:relative; flex:1; height: 26px; border-radius: 6px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.08) 0 calc(2.5% - 1px), rgba(255,255,255,.18) calc(2.5% - 1px) 2.5%); border: 1px solid rgba(255,255,255,.3); overflow:hidden; }
+.tugfill { position:absolute; top:0; bottom:0; opacity: .75; }
+.tugmid { position:absolute; left: 50%; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: #fff; }
+.tugmark { position:absolute; top: -2px; bottom: -2px; width: 8px; margin-left: -4px; background: var(--gold); box-shadow: 0 0 14px var(--gold); border-radius: 3px; transition: left .06s linear; }
+.tugsub { margin-top: 8px; font-weight: 700; }
 `;
 
 export function injectCSS() {
