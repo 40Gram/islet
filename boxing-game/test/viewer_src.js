@@ -1,0 +1,22 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+const s = new THREE.Scene(); s.background = new THREE.Color(0x303038);
+s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+const l = new THREE.DirectionalLight(0xffffff, 2); l.position.set(2, 4, 3); s.add(l);
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.01, 100);
+window.THREE = THREE; window.scene = s; window.cam = cam; window.renderer = r;
+new GLTFLoader().load(q.get('f'), (g) => {
+  const o = g.scene; s.add(o); window.gltf = g;
+  o.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(o); const sz = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+  const ang = +(q.get('a') || 0);
+  const d = Math.max(sz.x, sz.y, sz.z) * 1.9;
+  cam.position.set(c.x + Math.sin(ang) * d, c.y + sz.y * 0.05, c.z + Math.cos(ang) * d); cam.lookAt(c);
+  window.info = { size: sz.toArray().map(v => +v.toFixed(3)), center: c.toArray().map(v => +v.toFixed(3)), anims: g.animations.map(a => a.name + ':' + a.duration.toFixed(2)) };
+  r.render(s, cam); window.done = true;
+}, undefined, (e) => { window.info = 'ERR ' + e; window.done = true; });
+window.rerender = () => r.render(s, cam);

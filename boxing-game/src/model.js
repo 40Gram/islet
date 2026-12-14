@@ -294,7 +294,7 @@ function buildTrunks(dim, look, opts) {
   return g;
 }
 
-function buildGlove(color, quality, thumbSign = 1) {
+export function buildGlove(color, quality, thumbSign = 1) {
   const grp = new THREE.Group();
   const seg = quality === 'low' ? 14 : 24;
   const main = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.25, metalness: 0.0 });

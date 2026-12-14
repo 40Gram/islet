@@ -43,6 +43,7 @@ export class Fighter {
       neckBase: 0.16 * s, headUp: 0.17 * s, headR: 0.112 * Math.sqrt(s),
       upper: 0.30 * s, fore: 0.33 * s,
     };
+    if (def.dims) Object.assign(this.dim, def.dims); // measured from a 3D model's skeleton
     this.dim.pelvisH = this.dim.ankle + this.dim.shin + this.dim.thigh + this.dim.hipToPelvis;
     this.reach = this.dim.upper + this.dim.fore;
 
