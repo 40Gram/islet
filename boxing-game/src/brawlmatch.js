@@ -284,6 +284,7 @@ export class BrawlMatch {
       if (!o.koed) this.knockDown(o, f, 'back');
       // attacker rolls off
       f.setState('down'); f.fall = 0.7; f.fallType = 'knee'; f.downT = 0; f.quickUp = 0.9;
+      if (!f.koed) this.onDown(f, 'roll');
     } else {
       f.applyHP(9, this, o);
       this.emit({ type: 'diveMiss', fighter: f });

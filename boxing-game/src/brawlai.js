@@ -30,6 +30,27 @@ export class BrawlAI extends AIController {
     inp.moveY = clamp(dir.dot(fwd) * speed, -1, 1);
     inp.moveX = clamp(-dir.dot(lft) * speed, -1, 1);
   }
+  // floor navigation: go around the ring platform when it is in the way
+  navTo(inp, target, stopDist = 0.15) {
+    const f = this.f;
+    if (f.zone === 'floor') {
+      let blocked = false;
+      for (let k = 1; k < 12; k++) {
+        const x = f.pos.x + (target.x - f.pos.x) * k / 12, z = f.pos.z + (target.z - f.pos.z) * k / 12;
+        if (Math.abs(x) < APRON + 0.22 && Math.abs(z) < APRON + 0.22) { blocked = true; break; }
+      }
+      if (blocked) {
+        const a0 = Math.atan2(f.pos.z, f.pos.x), a1 = Math.atan2(target.z, target.x);
+        let da = a1 - a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        const a = a0 + Math.sign(da || 1) * Math.min(Math.abs(da), 0.6);
+        const r = 5.2;
+        this.goTo(inp, new V(Math.cos(a) * r, 0, Math.sin(a) * r), 0.05);
+        return false;
+      }
+    }
+    return this.goTo(inp, target, stopDist);
+  }
+
   goTo(inp, target, stopDist = 0.15) {
     const d = new V(target.x - this.f.pos.x, 0, target.z - this.f.pos.z);
     const L = d.length();
@@ -90,6 +111,17 @@ export class BrawlAI extends AIController {
       if (this.goTo(inp, target, 0.2)) inp.pressed.interact = true;
       return this.defendWhileMoving(inp, opp, dist);
     }
+    // both on the arena floor but the ring platform is in the way: walk around it
+    if (myZone === 'floor' && oppZone === 'floor' && !opp.airborne && dist > 1.0) {
+      const probe = blankInput();
+      this.navTo(probe, opp.pos, 0.9);
+      let blocked = false;
+      for (let k = 1; k < 12; k++) {
+        const x = f.pos.x + (opp.pos.x - f.pos.x) * k / 12, z = f.pos.z + (opp.pos.z - f.pos.z) * k / 12;
+        if (Math.abs(x) < APRON + 0.22 && Math.abs(z) < APRON + 0.22) { blocked = true; break; }
+      }
+      if (blocked) { inp.moveX = probe.moveX; inp.moveY = probe.moveY; return this.defendWhileMoving(inp, opp, dist); }
+    }
     if (myZone === 'apron' && oppZone !== 'ring') {
       // step off the apron toward the opponent
       const n = W.ropeNormal(f.pos.x, f.pos.z);
@@ -129,14 +161,16 @@ export class BrawlAI extends AIController {
       else {
         const itZone = W.inRing(it.pos.x, it.pos.z) ? 'ring' : 'floor';
         if ((itZone === 'ring') === (myZone === 'ring')) {
-          if (this.goTo(inp, it.pos, 0.55)) inp.pressed.interact = true;
+          if (this.navTo(inp, it.pos, 0.55)) inp.pressed.interact = true;
           return this.defendWhileMoving(inp, opp, dist);
         }
         this.goal = null;
       }
     }
+    this.goalT = this.goal ? (this.goalT || 0) + dt : 0;
+    if (this.goalT > 12) { this.goal = null; this.goalT = 0; }
     if (this.goal === 'weapon') {
-      if (f.weapon || f.weaponOut) this.goal = null;
+      if (f.weapon || f.weaponOut || f.weaponCD > 0) this.goal = null;
       else if (myZone === 'ring') {
         // head out through the nearest ropes
         const n = W.ropeNormal(f.pos.x, f.pos.z);
@@ -147,7 +181,7 @@ export class BrawlAI extends AIController {
       } else {
         let best = null, bd = 1e9;
         for (const sp of W.weaponSpots) { const dd = f.pos.distanceTo(sp.pos); if (dd < bd) { bd = dd; best = sp; } }
-        if (this.goTo(inp, best.pos, 0.6)) { inp.secret = 'weapon'; this.goal = null; }
+        if (this.navTo(inp, best.pos, 0.6)) { inp.secret = 'weapon'; this.goal = null; }
         return this.defendWhileMoving(inp, opp, dist);
       }
     }
