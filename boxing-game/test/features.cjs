@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
   // fight: keyboard P1 (Усач) vs CPU (Кобра)
   await ev(() => { const g = window.__game; g.app.mode = 'pvc'; g.app.slots = [{ type: 'human', device: { type: 'kb' } }, { type: 'cpu' }]; g.app.sel[0].idx = 0; g.app.sel[1].idx = 2; g.S.difficulty = 'easy'; g.startFight(); });
   await until(() => window.__game.app.screen === 'fight' && window.__game.app.match, 120000);
-  await ev(() => { window.__game.app.match.skipIntro = true; });
+  await ev(() => { window.__game.app.match.skipIntro = true; window.__msgScale = 6; });
   await until(() => window.__game.app.match.phase === 'fight', 60000);
   // make the CPU passive for clean shots
   await ev(() => { const m = window.__game.app.match; m.controllers[1] = { type: 'human', device: null }; const [a, o] = m.fighters; a.pos.set(-0.5, 0, 0); o.pos.set(0.45, 0, 0); });

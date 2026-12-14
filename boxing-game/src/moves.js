@@ -117,7 +117,7 @@ B.trySecret = function (id, inp, opp, ctx) {
   let ok = false;
   switch (id) {
     case 'weapon': {
-      if (this.zone !== 'floor' || this.weapon || this.weaponOut || this.weaponCD > 0 || this.state !== 'idle') break;
+      if (this.zone !== 'floor' || this.weapon || this.weaponOut || this.weaponCD > 0 || !(this.state === 'idle' || this.state === 'punch' || this.state === 'hit')) break;
       const W = this.world;
       const outside = Math.max(Math.abs(this.pos.x), Math.abs(this.pos.z)) - 3.3;
       if (outside > 1.0) break;

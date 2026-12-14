@@ -10,8 +10,15 @@ const { chromium } = require('playwright');
   await p.evaluate(() => { window.__game.app.match.skipIntro = true; });
   await p.waitForFunction(() => window.__game.app.match.phase === 'fight', null, { timeout: 60000 });
   await p.evaluate(() => { const m = window.__game.app.match; m.controllers[1] = { type: 'human', device: null }; });
-  for (const k of ['ArrowLeft', 'ArrowRight', 'KeyI']) { await p.keyboard.press(k); await p.waitForTimeout(150); }
-  await p.waitForTimeout(500);
-  console.log(await p.evaluate(() => { const f = window.__game.app.match.fighters[0]; return JSON.stringify({ st: f.state, buf: (f.tokBuf || []).map((x) => x.t + '@' + x.at.toFixed(2)), time: f.time }); }));
+  await p.evaluate(() => { const m = window.__game.app.match; const a = m.fighters[0]; a.setState('idle'); a.pos.set(0, -1, 3.75); a.yaw = Math.PI; });
+  await p.waitForTimeout(800);
+  const dump = async (tag) => console.log(tag, await p.evaluate(() => { const f = window.__game.app.match.fighters[0]; return JSON.stringify({ st: f.state, zone: f.zone, pos: f.pos.toArray().map((v) => +v.toFixed(2)), buf: (f.tokBuf || []).map((x) => x.t + JSON.stringify(x.held)), wo: f.weaponOut, cd: f.weaponCD }); }));
+  await dump('before');
+  await p.keyboard.down('Space'); await p.keyboard.down('KeyB'); await p.waitForTimeout(500); await p.keyboard.press('KeyJ'); await p.waitForTimeout(500);
+  await dump('afterJ');
+  await p.keyboard.up('KeyB'); await p.keyboard.up('Space');
+  await p.waitForTimeout(120); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(120); await p.keyboard.press('ArrowDown');
+  await p.waitForTimeout(600);
+  await dump('end'); console.log(await p.evaluate(() => { const f = window.__game.app.match.fighters[0]; return JSON.stringify({ st: f.state, buf: (f.tokBuf || []).map((x) => x.t + '@' + x.at.toFixed(2)), time: f.time }); }));
   await b.close();
 })();

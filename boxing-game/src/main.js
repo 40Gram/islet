@@ -532,7 +532,7 @@ function centerMsg(html, ms = 1500) {
   if (!c) return;
   c.innerHTML = html;
   clearTimeout(app.centerTimer);
-  if (ms) app.centerTimer = setTimeout(() => { if (c) c.innerHTML = ''; }, ms);
+  if (ms) app.centerTimer = setTimeout(() => { if (c) c.innerHTML = ''; }, ms * (window.__msgScale || 1));
 }
 function rumbleFor(i, strong, weak, ms) {
   if (!S.rumble || !app.match) return;
@@ -728,7 +728,7 @@ function promptFor(f, opp) {
   if (f.state === 'grabbed') return 'Жми кнопки, чтобы вырваться!';
   if (f.state === 'dazed') return 'Оглушён! Жми кнопки!';
   if (f.state !== 'idle') return '';
-  if (f.weapon) return `${atk} — удар · △ — мощный удар · ${act} — бросить оружие`;
+  if (f.weapon) return `${atk} — удар · ${dev && dev.type === 'kb' ? 'I' : '△'} — мощный удар · ${act} — бросить оружие`;
   for (const it of W.items) if (!it.held && it.onGround && Math.hypot(it.pos.x - f.pos.x, it.pos.z - f.pos.z) < 0.85) return `${act} — подобрать: ${it.def.name}`;
   if (opp && !opp.isDown && Math.hypot(opp.pos.x - f.pos.x, opp.pos.z - f.pos.z) < 0.95) return `${act} — ЗАХВАТ`;
   const z = f.zone;
