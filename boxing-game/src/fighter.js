@@ -12,7 +12,7 @@ function blankInput() {
   return {
     moveX: 0, moveY: 0, headX: 0, headY: 0,
     block: false, body: false, power: false, upper: false, l2: 0, r2: 0,
-    pressed: {},
+    pressed: {}, tokens: [], held: {},
   };
 }
 export { blankInput };
@@ -129,7 +129,7 @@ export class Fighter {
     if (this.clinchCD > 0) this.clinchCD -= dt;
     if (this.slipBonus > 0) this.slipBonus -= dt;
     if (this.flash > 0) this.flash -= dt;
-    this.sweat = Math.min(1, this.sweat + dt * 0.004);
+    this.sweat = Math.min(1, this.sweat + dt * 0.008);
 
     // stun decay
     if (this.lastHitT > 0.7) this.stun = Math.max(0, this.stun - dt * (9 + 6 * this.s.chin));
@@ -229,7 +229,8 @@ export class Fighter {
 
     // --- actions
     const punchBtn = P.jab ? 'A' : P.cross ? 'B' : P.lhook ? 'C' : P.rhook ? 'D' : null;
-    if (punchBtn) {
+    if (P.uppercut) this.buffer = { id: 'rupper', body: !!inp.body, power: !!inp.power, age: 0 };
+    else if (punchBtn) {
       let id;
       if (inp.upper) id = (punchBtn === 'A' || punchBtn === 'C') ? 'lupper' : 'rupper';
       else id = { A: 'jab', B: 'cross', C: 'lhook', D: 'rhook' }[punchBtn];
@@ -424,6 +425,7 @@ export class Fighter {
     if (a.traits.has('heavyHands')) dmg *= 1.15;
     if (p.power) dmg *= 1.5;
     if (p.weak) dmg *= 0.6;
+    if (p.crit) dmg *= 1.8;
     dmg *= a.staminaFactor();
     const counter = (this.state === 'punch' && this.punch && this.punch.phase !== 'rec') || this.state === 'feint';
     let counterMul = 1;
@@ -677,7 +679,8 @@ export class Fighter {
       }
     }
 
-    P.pelvis.copy(this.pos).setY(pelvisY)
+    const gy = this.pos.y;
+    P.pelvis.copy(this.pos).setY(pelvisY + gy + (this.poseLift || 0))
       .addScaledVector(lft, lateralShift)
       .addScaledVector(fwd, backShift);
     composeYRZX(P.qPelvis, qRoot, twist * 0.45, roll * 0.3, pitch * 0.25);
@@ -707,7 +710,7 @@ export class Fighter {
       const side = i === 0 ? 1 : -1;
       P.hip[i].copy(P.pelvis).add(t1.set(side * d.hipW, -d.hipToPelvis, 0).applyQuaternion(P.qPelvis));
       const foot = this.feet[i];
-      P.ankle[i].copy(foot.pos).setY(d.ankle + foot.lift);
+      P.ankle[i].copy(foot.pos).setY(foot.pos.y + d.ankle + foot.lift);
       P.footLift[i] = foot.lift;
       const pole = t2.copy(fwd).addScaledVector(lft, side * 0.25);
       if (fallG > 0) pole.addScaledVector(UP, fallG * 1.5);
@@ -756,7 +759,8 @@ export class Fighter {
       if (this.fallType === 'back') {
         // arms splay as they fall, land beside the head
         const lie = t1.copy(P.shoulder[i]).addScaledVector(lft, side * 0.28).addScaledVector(fwd, 0.05);
-        lie.y = Math.max(0.1, lie.y * (1 - fallG));
+        const gy = this.pos.y;
+        lie.y = Math.max(gy + 0.1, gy + (lie.y - gy) * (1 - fallG));
         out.lerp(lie, fallG);
         out.addScaledVector(lft, side * 0.12 * fallK * (1 - fallG));
         out.y -= 0.15 * fallK * (1 - fallG);
@@ -764,7 +768,7 @@ export class Fighter {
         const rear = !isLead;
         if (rear) {
           const g = t1.copy(this.pos).addScaledVector(fwd, 0.42).addScaledVector(lft, side * 0.18);
-          g.y = 0.09;
+          g.y = this.pos.y + 0.09;
           out.lerp(g, fallK);
         } else {
           out.lerp(t1.copy(P.chest).addScaledVector(fwd, 0.18).addScaledVector(lft, side * 0.05).addScaledVector(UP, -0.12), fallK);
@@ -918,9 +922,9 @@ export class Fighter {
         const w = p.phase === 'ext' ? 1 : p.phase === 'rec' ? 1 - smooth(p.t / p.rec) : 0;
         desired.addScaledVector(fwd, 0.06 * w);
       }
-      desired.y = 0;
+      desired.y = this.pos.y;
       const f = this.feet[i];
-      if (this.snapFeet) { f.pos.copy(desired); f.stepping = false; f.lift = 0; continue; }
+      if (this.snapFeet || this.airborne || Math.abs(f.pos.y - desired.y) > 0.05) { f.pos.copy(desired); f.stepping = false; f.lift = 0; continue; }
       if (f.stepping) {
         f.t += dt;
         const k = clamp(f.t / f.dur, 0, 1);

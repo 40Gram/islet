@@ -115,6 +115,40 @@ export class Audio {
     s.start(t, Math.random() * 0.5); s.stop(t + 0.2);
   }
 
+  // metal / wood weapon impacts
+  weapon(kind, k = 1) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    k = Math.min(1.6, k);
+    this.thump(t, 120, 40, 0.25, 0.6 + k * 0.3);
+    this.noiseHit(t, 0.14, 900 + k * 600, 0.7, 0.6 + k * 0.3);
+    if (kind === 'chair' || kind === 'pipe' || kind === 'hammer') {
+      for (const [f, a] of [[kind === 'chair' ? 410 : 760, 0.25], [kind === 'chair' ? 1130 : 1910, 0.14], [2870, 0.07]]) {
+        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f * (0.95 + Math.random() * 0.1);
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a * (0.6 + k * 0.4), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'chair' ? 0.35 : 0.8));
+        o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 1);
+      }
+    } else {
+      this.noiseHit(t, 0.05, 2500, 2, 0.4, 'bandpass');
+    }
+  }
+
+  clang(k = 0.6) { this.weapon('pipe', k); }
+
+  crash(k = 1) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.thump(t, 90, 30, 0.4, 0.9 * k);
+    for (let i = 0; i < 6; i++) this.noiseHit(t + i * 0.03 + Math.random() * 0.03, 0.12, 600 + Math.random() * 2500, 0.8, 0.5 * k);
+  }
+
+  thudRope() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.thump(t, 70, 45, 0.3, 0.5);
+    this.noiseHit(t, 0.2, 300, 0.6, 0.3);
+  }
+
   bell(times = 1) {
     if (!this.ctx) return;
     const c = this.ctx;

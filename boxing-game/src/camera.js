@@ -30,8 +30,8 @@ export class CameraDirector {
       tl.set(0, 1.0, 0);
       rate = 2;
     } else if (mode === 'select') {
-      tp.set(0, 1.75, 5.4);
-      tl.set(0, 1.3, 0);
+      tp.set(0, 1.6, 3.2);
+      tl.set(0, 1.15, 0);
       rate = 2.5;
     } else if (mode === 'fight' && a && b) {
       const mid = new V().addVectors(a.pos, b.pos).multiplyScalar(0.5);
@@ -46,21 +46,25 @@ export class CameraDirector {
       if (this.preset === 0) { d = 3.4 + dist * 1.15; h = 2.05; }
       else if (this.preset === 1) { d = 2.3 + dist * 0.9; h = 1.6; }
       else { d = 3.3 + dist * 0.9; h = 4.6; }
-      tp.copy(mid).addScaledVector(this.side, d).setY(h);
-      // keep camera from drifting too far to the side when fighters near ropes
+      const baseY = Math.min(a.pos.y, b.pos.y);
+      if (dist > 3) d += (dist - 3) * 0.6;
+      tp.copy(mid).addScaledVector(this.side, d).setY(baseY + h + Math.max(0, dist - 3) * 0.25);
+      // keep the camera above the crowd line
+      const lim = 9.6;
+      if (Math.abs(tp.x) > lim || Math.abs(tp.z) > lim) { tp.x = Math.max(-lim, Math.min(lim, tp.x)); tp.z = Math.max(-lim, Math.min(lim, tp.z)); tp.y += 1.0; }
       tl.copy(mid).setY(this.preset === 2 ? headY - 0.6 : headY - 0.28);
       rate = 3.6;
       this.refSideHint = perp;
     } else if (mode === 'focus' && focus) {
       const f = focus;
       const dir = new V().copy(this.side);
-      tp.copy(f.pos).addScaledVector(dir, ctx.dist || 2.6).setY(ctx.height || 1.4);
+      tp.copy(f.pos).addScaledVector(dir, ctx.dist || 2.6).setY(f.pos.y + (ctx.height || 1.4));
       tl.copy(f.pose.pelvis).setY(Math.max(0.3, f.pose.head.y - 0.4));
       rate = 2.2;
     } else if (mode === 'winner' && focus) {
       this.orbitA += dt * 0.25;
       const r = 2.6;
-      tp.set(focus.pos.x + Math.sin(this.orbitA) * r, 1.8, focus.pos.z + Math.cos(this.orbitA) * r);
+      tp.set(focus.pos.x + Math.sin(this.orbitA) * r, focus.pos.y + 1.8, focus.pos.z + Math.cos(this.orbitA) * r);
       tl.copy(focus.pose.head).setY(focus.pose.head.y - 0.15);
       rate = 2;
     } else if (mode === 'corner' && a && b) {

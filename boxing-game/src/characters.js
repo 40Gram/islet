@@ -55,11 +55,20 @@ export async function createCharacter(key, urlResolver) {
     J.gloveR = cfg.gloveR * k;
     autoRig(root, J);
   }
+  const skinMats = [];
   root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) { if (m.map) m.map.anisotropy = 8; }
+      for (let k = 0; k < mats.length; k++) {
+        let m = mats[k];
+        if (m.map) m.map.anisotropy = 8;
+        // per-instance copies so sweat / damage don't leak between two copies of the same fighter
+        m = m.clone();
+        if (Array.isArray(o.material)) o.material[k] = m; else o.material = m;
+        const n = (m.name || '').toLowerCase();
+        if (n.includes('skin') || cfg.rig !== 'cc') skinMats.push({ m, r: m.roughness ?? 0.6, e: m.envMapIntensity ?? 1 });
+      }
     }
   });
   root.updateMatrixWorld(true);
@@ -74,12 +83,15 @@ export async function createCharacter(key, urlResolver) {
       gloves.push(g);
     }
   }
-  return { key, root, rig, dims, gloves, cfg };
+  return { key, root, rig, dims, gloves, cfg, skinMats };
 }
 
 const _y = new V(), _z = new V(), _x = new V(), _m = new THREE.Matrix4();
 export function updateCharacter(ch, fighter) {
   ch.rig.update(fighter);
+  // sweat builds up during the fight: glossier skin
+  const sw = fighter.sweat || 0;
+  for (const s of ch.skinMats) { s.m.roughness = s.r * (1 - 0.35 * sw); s.m.envMapIntensity = s.e * (1 + 0.6 * sw); }
   for (let i = 0; i < ch.gloves.length; i++) {
     const sd = ch.rig.sides[i];
     const g = ch.gloves[i];

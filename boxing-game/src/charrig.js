@@ -259,6 +259,7 @@ export class CharacterRig {
       this.sides.push(side);
     }
     this.hips = hips; this.chest = chest; this.head = head;
+    this.adoptOrphans(root);
     // logical-parent rest-relative positions
     for (const e of this.entries) {
       if (!e.lp) continue;
@@ -270,6 +271,33 @@ export class CharacterRig {
     if (opts.handScale) for (const sd of this.sides) sd.hand.bone.scale.multiplyScalar(opts.handScale);
     this.curP = new Map();
     this.curQ = new Map();
+  }
+
+  // Bones (and rigid meshes) that are neither driven nor below a driven bone would stay
+  // frozen at the rest pose: re-parent them to the nearest driven bone.
+  adoptOrphans(root) {
+    const driven = new Set(this.entries.map((e) => e.bone));
+    const ancestors = new Set();
+    for (const b of driven) { let a = b.parent; while (a && a !== root) { ancestors.add(a); a = a.parent; } }
+    const underDriven = (o) => { let a = o.parent; while (a && a !== root) { if (driven.has(a)) return true; a = a.parent; } return false; };
+    const orphans = [];
+    root.traverse((o) => {
+      if (o === root || driven.has(o) || ancestors.has(o)) return;
+      if (!(o.isBone || (o.isMesh && !o.isSkinnedMesh))) return;
+      if (underDriven(o)) return;
+      // only subtree roots: the parent must be an ancestor-of-driven or a non-bone
+      if (o.parent && !(ancestors.has(o.parent) || !o.parent.isBone) && !o.isMesh) return;
+      orphans.push(o);
+    });
+    const p = new V(), q = new V();
+    for (const o of orphans) {
+      if (o.isMesh) { o.geometry.computeBoundingSphere(); p.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld); }
+      else o.getWorldPosition(p);
+      let best = null, bd = 1e9;
+      for (const e of this.entries) { const d = e.restP.distanceTo(p); if (d < bd) { bd = d; best = e; } }
+      if (best) best.bone.attach(o);
+    }
+    this.orphans = orphans.length;
   }
 
   // measurements for Fighter.dim (meters)

@@ -89,26 +89,34 @@ export class InputManager {
       inp.headX = hx; inp.headY = hy;
       inp.l2 = this.val(p, B.L2); inp.r2 = this.val(p, B.R2);
       inp.block = inp.l2 > 0.3;
-      inp.upper = inp.r2 > 0.35;
       inp.body = this.btn(p, B.L1);
-      inp.power = this.btn(p, B.R1);
+      inp.power = inp.r2 > 0.35;
+      inp.kickMod = this.btn(p, B.R1);
+      inp.pullCombo = this.btn(p, B.L1) && this.btn(p, B.R1);
       const P = inp.pressed;
-      P.jab = this.btnPressed(p, B.SQUARE);
-      P.cross = this.btnPressed(p, B.TRIANGLE);
-      P.lhook = this.btnPressed(p, B.CROSS);
-      P.rhook = this.btnPressed(p, B.CIRCLE);
-      P.feint = this.btnPressed(p, B.L3);
-      P.clinch = this.btnPressed(p, B.R3);
-      P.taunt = this.btnPressed(p, B.UP);
+      const sq = this.btnPressed(p, B.SQUARE), tr = this.btnPressed(p, B.TRIANGLE), cr = this.btnPressed(p, B.CROSS), ci = this.btnPressed(p, B.CIRCLE);
+      if (inp.kickMod && !inp.body) {
+        P.kick = sq ? 'front' : tr ? 'high' : cr ? 'low' : ci ? 'knee' : null;
+        if (!P.kick) delete P.kick;
+      } else {
+        P.jab = sq; P.cross = tr; P.lhook = cr; P.uppercut = ci;
+      }
+      P.interact = this.btnPressed(p, B.L3);
+      P.dodge = this.btnPressed(p, B.R3);
+      // raw button presses for secret-move sequences
+      const T = [];
+      const map = [[B.UP, 'U'], [B.DOWN, 'D'], [B.LEFT, 'L'], [B.RIGHT, 'R'], [B.SQUARE, 'SQ'], [B.TRIANGLE, 'TR'], [B.CROSS, 'X'], [B.CIRCLE, 'O'], [B.L1, 'L1'], [B.R1, 'R1']];
+      for (const [bi, tk] of map) if (this.btnPressed(p, bi)) T.push(tk);
+      const l2 = inp.l2 > 0.3, r2 = inp.r2 > 0.35;
+      if (l2 && !(p.prevL2)) T.push('L2');
+      if (r2 && !(p.prevR2)) T.push('R2');
+      p.prevL2 = l2; p.prevR2 = r2;
+      inp.tokens = T;
+      inp.held = { L1: this.btn(p, B.L1), R1: this.btn(p, B.R1), L2: l2, R2: r2 };
       P.pause = this.btnPressed(p, B.OPTIONS) || this.btnPressed(p, B.PS);
       P.confirm = this.btnPressed(p, B.CROSS);
       P.back = this.btnPressed(p, B.CIRCLE);
-      // d-pad also moves if stick idle
-      if (!mx && !my) {
-        if (this.btn(p, B.LEFT)) inp.moveX = -1;
-        if (this.btn(p, B.RIGHT)) inp.moveX = 1;
-        if (this.btn(p, B.DOWN)) inp.moveY = -1;
-      }
+
     } else if (device.type === 'kb') {
       const k = this.keys, kp = this.keysPressed;
       inp.moveX = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
@@ -118,17 +126,26 @@ export class InputManager {
       inp.block = k.has('Space');
       inp.power = k.has('ShiftLeft') || k.has('ShiftRight');
       inp.body = k.has('KeyV');
+      inp.pullCombo = k.has('KeyV') && inp.power;
       inp.l2 = k.has('KeyQ') ? 1 : 0; inp.r2 = k.has('KeyE') ? 1 : 0;
       const P = inp.pressed;
       P.jab = kp.has('KeyJ');
       P.cross = kp.has('KeyI');
       P.lhook = kp.has('KeyK');
-      P.rhook = kp.has('KeyL');
+      P.uppercut = kp.has('KeyL') || kp.has('KeyO');
       if (kp.has('KeyU')) { P.jab = true; inp.upper = true; }
-      if (kp.has('KeyO')) { P.cross = true; inp.upper = true; }
-      P.feint = kp.has('KeyF');
-      P.clinch = kp.has('KeyG');
+      if (kp.has('KeyH')) P.kick = 'front';
+      if (kp.has('KeyY')) P.kick = 'high';
+      if (kp.has('KeyN')) P.kick = 'low';
+      if (kp.has('KeyM')) P.kick = 'knee';
+      P.dodge = kp.has('KeyF');
+      P.interact = kp.has('KeyG');
       P.taunt = kp.has('KeyT');
+      const T = [];
+      const kmap = [['ArrowUp', 'U'], ['ArrowDown', 'D'], ['ArrowLeft', 'L'], ['ArrowRight', 'R'], ['KeyJ', 'SQ'], ['KeyI', 'TR'], ['KeyK', 'X'], ['KeyL', 'O'], ['KeyV', 'L1'], ['KeyB', 'R1'], ['Space', 'L2'], ['ShiftLeft', 'R2']];
+      for (const [kc, tk] of kmap) if (kp.has(kc)) T.push(tk);
+      inp.tokens = T;
+      inp.held = { L1: k.has('KeyV'), R1: k.has('KeyB'), L2: k.has('Space'), R2: k.has('ShiftLeft') || k.has('ShiftRight') };
       P.pause = kp.has('Escape') || kp.has('KeyP');
       P.confirm = kp.has('Enter');
       P.back = kp.has('Backspace');

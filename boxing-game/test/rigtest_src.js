@@ -23,11 +23,11 @@ const mode = q.get('mode') || 'guard';
       const def = { ...ROSTER[i], dims: ch.dims };
       const f = new Fighter(def, i);
       const x = (i - (keys.length - 1) / 2) * 1.3; if (q.get('norig')) ch.root.position.x = x;
-      f.place(x, 0, mode === 'fight' ? (i % 2 ? -Math.PI / 2 : Math.PI / 2) : 0);
+      f.place(x, 0, mode === 'fight' ? (i % 2 ? -Math.PI / 2 : Math.PI / 2) : +(q.get('yaw') || 0) * (i + 1));
       if (mode === 'fight') f.place(i % 2 ? 0.5 : -0.5, 0, i % 2 ? -Math.PI / 2 : Math.PI / 2);
       chars.push(ch); fighters.push(f);
     }
-    const dbg = chars.map(c => { const o = {}; c.root.traverse(n => { if (n.isBone && ['hips','head','footL','handL'].includes(n.name)) o[n.name] = n.getWorldPosition(new THREE.Vector3()).toArray().map(v=>+v.toFixed(2)); if (n.isSkinnedMesh) { n.geometry.computeBoundingBox(); o.bb = [n.geometry.boundingBox.min.y.toFixed(2), n.geometry.boundingBox.max.y.toFixed(2)]; o.bm = n.bindMatrix.elements.slice(12,15); o.mw = n.matrixWorld.elements.slice(0,1).concat(n.matrixWorld.elements.slice(12,15)); } }); return o; });
+    const dbg = chars.map(c => { const o = {}; let foreign = 0, tot = 0; c.root.traverse(n => { if (n.isSkinnedMesh) for (const b of n.skeleton.bones) { tot++; let a = b, ok = false; while (a) { if (a === c.root) ok = true; a = a.parent; } if (!ok) foreign++; } }); o.foreign = foreign + '/' + tot; o.skinned = []; c.root.traverse(n => { if (n.isSkinnedMesh) o.skinned.push(n.name + ':' + n.skeleton.bones.length); }); c.root.traverse(n => { if (n.isBone && ['hips','head','footL','handL'].includes(n.name)) o[n.name] = n.getWorldPosition(new THREE.Vector3()).toArray().map(v=>+v.toFixed(2)); if (n.isSkinnedMesh) { n.geometry.computeBoundingBox(); o.bb = [n.geometry.boundingBox.min.y.toFixed(2), n.geometry.boundingBox.max.y.toFixed(2)]; o.bm = n.bindMatrix.elements.slice(12,15); o.mw = n.matrixWorld.elements.slice(0,1).concat(n.matrixWorld.elements.slice(12,15)); } }); return o; });
     window.info = { dbg, dims: chars.map(c => Object.fromEntries(Object.entries(c.dims).map(([k, v]) => [k, +v.toFixed(3)]))) };
     let t = 0;
     const step = (dt, inpFn) => {

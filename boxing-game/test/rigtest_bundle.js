@@ -25900,6 +25900,7 @@ void main() {
       this.hips = hips;
       this.chest = chest;
       this.head = head;
+      this.adoptOrphans(root);
       for (const e of this.entries) {
         if (!e.lp) continue;
         const inv = new M().compose(e.lp.restP, e.lp.restQ, new V(1, 1, 1)).invert();
@@ -25909,6 +25910,52 @@ void main() {
       if (opts.handScale) for (const sd of this.sides) sd.hand.bone.scale.multiplyScalar(opts.handScale);
       this.curP = /* @__PURE__ */ new Map();
       this.curQ = /* @__PURE__ */ new Map();
+    }
+    // Bones (and rigid meshes) that are neither driven nor below a driven bone would stay
+    // frozen at the rest pose: re-parent them to the nearest driven bone.
+    adoptOrphans(root) {
+      const driven = new Set(this.entries.map((e) => e.bone));
+      const ancestors = /* @__PURE__ */ new Set();
+      for (const b of driven) {
+        let a = b.parent;
+        while (a && a !== root) {
+          ancestors.add(a);
+          a = a.parent;
+        }
+      }
+      const underDriven = (o) => {
+        let a = o.parent;
+        while (a && a !== root) {
+          if (driven.has(a)) return true;
+          a = a.parent;
+        }
+        return false;
+      };
+      const orphans = [];
+      root.traverse((o) => {
+        if (o === root || driven.has(o) || ancestors.has(o)) return;
+        if (!(o.isBone || o.isMesh && !o.isSkinnedMesh)) return;
+        if (underDriven(o)) return;
+        if (o.parent && !(ancestors.has(o.parent) || !o.parent.isBone) && !o.isMesh) return;
+        orphans.push(o);
+      });
+      const p = new V(), q2 = new V();
+      for (const o of orphans) {
+        if (o.isMesh) {
+          o.geometry.computeBoundingSphere();
+          p.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld);
+        } else o.getWorldPosition(p);
+        let best = null, bd = 1e9;
+        for (const e of this.entries) {
+          const d = e.restP.distanceTo(p);
+          if (d < bd) {
+            bd = d;
+            best = e;
+          }
+        }
+        if (best) best.bone.attach(o);
+      }
+      this.orphans = orphans.length;
     }
     // measurements for Fighter.dim (meters)
     measure() {
@@ -26247,252 +26294,52 @@ void main() {
   };
   var ROSTER = [
     {
-      id: "volkov",
-      name: "\u0414\u043C\u0438\u0442\u0440\u0438\u0439 \u0412\u043E\u043B\u043A\u043E\u0432",
-      nick: "\u041B\u0435\u0434\u043E\u043A\u043E\u043B",
-      country: "RU",
-      weight: "\u0422\u044F\u0436\u0451\u043B\u044B\u0439 \u0432\u0435\u0441",
-      style: "slugger",
-      stance: "orthodox",
-      age: 31,
-      record: "27-2-0 (24 KO)",
-      stats: { power: 94, speed: 58, stamina: 66, chin: 90, defense: 60, footwork: 55 },
-      traits: ["heavyHands", "ironChin", "finisher"],
-      look: {
-        height: 1.95,
-        bulk: 1.2,
-        muscle: 0.7,
-        belly: 0.15,
-        skin: "#e9c4a6",
-        hair: "buzz",
-        hairColor: "#8a6a4a",
-        beard: "stubble",
-        beardColor: "#7a5a3c",
-        eye: "#5b7a9a",
-        trunks: "#f2f2f2",
-        trim: "#c41e2a",
-        gloves: "#c41e2a",
-        boots: "#f2f2f2",
-        socks: "#ffffff",
-        mouth: "#2a6fd6"
-      }
-    },
-    {
-      id: "baptiste",
-      name: "\u0410\u043D\u0434\u0440\u0435 \u0411\u0430\u0442\u0438\u0441\u0442",
-      nick: "\u0428\u0451\u043B\u043A",
-      country: "FR",
-      weight: "\u041F\u043E\u043B\u0443\u0441\u0440\u0435\u0434\u043D\u0438\u0439 \u0432\u0435\u0441",
-      style: "outboxer",
-      stance: "orthodox",
-      age: 27,
-      record: "22-0-0 (9 KO)",
-      stats: { power: 62, speed: 93, stamina: 85, chin: 62, defense: 92, footwork: 95 },
-      traits: ["slick", "volume", "ringGeneral"],
-      look: {
-        height: 1.83,
-        bulk: 0.92,
-        muscle: 0.85,
-        belly: 0,
-        skin: "#5a3a26",
-        hair: "fade",
-        hairColor: "#111111",
-        beard: "goatee",
-        beardColor: "#111111",
-        eye: "#2a1a10",
-        trunks: "#14213d",
-        trim: "#e0b84a",
-        gloves: "#14213d",
-        boots: "#e0b84a",
-        socks: "#14213d",
-        mouth: "#e0b84a"
-      }
-    },
-    {
-      id: "sato",
-      name: "\u041A\u044D\u043D\u0434\u0437\u0438 \u0421\u0430\u0442\u043E",
-      nick: "\u0420\u043E\u043D\u0438\u043D",
-      country: "JP",
-      weight: "\u041B\u0451\u0433\u043A\u0438\u0439 \u0432\u0435\u0441",
-      style: "counter",
-      stance: "southpaw",
-      age: 29,
-      record: "19-1-1 (12 KO)",
-      stats: { power: 70, speed: 88, stamina: 78, chin: 70, defense: 90, footwork: 80 },
-      traits: ["counterMaster", "quickHands", "slick"],
-      look: {
-        height: 1.74,
-        bulk: 0.86,
-        muscle: 0.8,
-        belly: 0,
-        skin: "#e8c39a",
-        hair: "short",
-        hairColor: "#0d0d0d",
-        beard: "none",
-        beardColor: "#0d0d0d",
-        eye: "#20140c",
-        trunks: "#0b0b0b",
-        trim: "#d22630",
-        gloves: "#f2f2f2",
-        boots: "#0b0b0b",
-        socks: "#0b0b0b",
-        mouth: "#d22630"
-      }
-    },
-    {
-      id: "alvarez",
-      name: "\u041C\u0430\u0442\u0435\u043E \u0410\u043B\u044C\u0432\u0430\u0440\u0435\u0441",
-      nick: "\u0422\u043E\u0440\u0438\u0442\u043E",
-      country: "MX",
-      weight: "\u0421\u0440\u0435\u0434\u043D\u0438\u0439 \u0432\u0435\u0441",
-      style: "swarmer",
-      stance: "orthodox",
-      age: 25,
-      record: "30-1-0 (25 KO)",
-      stats: { power: 82, speed: 76, stamina: 92, chin: 84, defense: 68, footwork: 70 },
-      traits: ["bodySnatcher", "engine", "heart"],
-      look: {
-        height: 1.76,
-        bulk: 1.02,
-        muscle: 0.85,
-        belly: 0,
-        skin: "#c48b5e",
-        hair: "curly",
-        hairColor: "#2b1a10",
-        beard: "moustache",
-        beardColor: "#2b1a10",
-        eye: "#2a1a10",
-        trunks: "#0f7a3c",
-        trim: "#f2f2f2",
-        gloves: "#0f7a3c",
-        boots: "#f2f2f2",
-        socks: "#0f7a3c",
-        mouth: "#ffffff"
-      }
-    },
-    {
-      id: "okafor",
-      name: "\u0410\u0439\u0437\u0435\u043A \u041E\u043A\u0430\u0444\u043E\u0440",
-      nick: "\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0410\u0439\u043A",
-      country: "NG",
-      weight: "\u0422\u044F\u0436\u0451\u043B\u044B\u0439 \u0432\u0435\u0441",
-      style: "slugger",
-      stance: "orthodox",
-      age: 33,
-      record: "24-3-0 (22 KO)",
-      stats: { power: 98, speed: 55, stamina: 55, chin: 82, defense: 58, footwork: 50 },
-      traits: ["heavyHands", "finisher", "secondWind"],
-      look: {
-        height: 1.97,
-        bulk: 1.28,
-        muscle: 0.75,
-        belly: 0.3,
-        skin: "#3d2618",
-        hair: "bald",
-        hairColor: "#111111",
-        beard: "full",
-        beardColor: "#111111",
-        eye: "#1a0f08",
-        trunks: "#6b1fa8",
-        trim: "#e0b84a",
-        gloves: "#e0b84a",
-        boots: "#6b1fa8",
-        socks: "#ffffff",
-        mouth: "#6b1fa8"
-      }
-    },
-    {
-      id: "obrien",
-      name: "\u041B\u0438\u0430\u043C \u041E'\u0411\u0440\u0430\u0439\u0435\u043D",
-      nick: "\u0413\u0430\u043D\u043D\u0435\u0440",
-      country: "IE",
-      weight: "\u041F\u043E\u043B\u0443\u0442\u044F\u0436\u0451\u043B\u044B\u0439 \u0432\u0435\u0441",
-      style: "boxerpuncher",
-      stance: "southpaw",
-      age: 30,
-      record: "26-2-1 (17 KO)",
-      stats: { power: 80, speed: 78, stamina: 82, chin: 78, defense: 76, footwork: 78 },
-      traits: ["heart", "secondWind", "rockSolid"],
-      look: {
-        height: 1.86,
-        bulk: 1.06,
-        muscle: 0.75,
-        belly: 0,
-        skin: "#f0cdb4",
-        hair: "short",
-        hairColor: "#b4552a",
-        beard: "full",
-        beardColor: "#a24a22",
-        eye: "#4a7a4a",
-        trunks: "#127a3a",
-        trim: "#f29a1a",
-        gloves: "#127a3a",
-        boots: "#ffffff",
-        socks: "#127a3a",
-        mouth: "#f29a1a"
-      }
-    },
-    {
-      id: "askarov",
-      name: "\u0422\u0438\u043C\u0443\u0440 \u0410\u0441\u043A\u0430\u0440\u043E\u0432",
-      nick: "\u0411\u0430\u0440\u0441",
+      id: "usach",
+      model: "borat",
+      name: "\u0411\u043E\u0440\u0438\u0441 \u0423\u0441\u043C\u0430\u043D\u043E\u0432",
+      nick: "\u0423\u0441\u0430\u0447",
       country: "KZ",
       weight: "\u0421\u0440\u0435\u0434\u043D\u0438\u0439 \u0432\u0435\u0441",
       style: "swarmer",
       stance: "orthodox",
-      age: 28,
-      record: "21-0-0 (18 KO)",
-      stats: { power: 86, speed: 80, stamina: 88, chin: 86, defense: 72, footwork: 74 },
-      traits: ["engine", "volume", "ironChin"],
-      look: {
-        height: 1.79,
-        bulk: 1,
-        muscle: 0.9,
-        belly: 0,
-        skin: "#d9a97c",
-        hair: "buzz",
-        hairColor: "#141414",
-        beard: "stubble",
-        beardColor: "#141414",
-        eye: "#1e140c",
-        trunks: "#1b6fc4",
-        trim: "#f5c400",
-        gloves: "#1b6fc4",
-        boots: "#f5c400",
-        socks: "#1b6fc4",
-        mouth: "#f5c400"
-      }
+      age: 38,
+      record: "19-7-2 (11 KO)",
+      bio: "\u0423\u043B\u0438\u0447\u043D\u044B\u0439 \u0431\u043E\u0435\u0446 \u0441\u0442\u0430\u0440\u043E\u0439 \u0448\u043A\u043E\u043B\u044B. \u041D\u0435 \u0443\u043C\u0435\u0435\u0442 \u0441\u0434\u0430\u0432\u0430\u0442\u044C\u0441\u044F \u0438 \u043B\u044E\u0431\u0438\u0442 \u0440\u0430\u0431\u043E\u0442\u0430\u0442\u044C \u043D\u0430 \u043F\u0443\u0431\u043B\u0438\u043A\u0443.",
+      stats: { power: 74, speed: 72, stamina: 90, chin: 88, defense: 62, footwork: 70 },
+      traits: ["heart", "showman", "engine"],
+      look: { height: 1.84, bulk: 0.95 }
     },
     {
-      id: "price",
-      name: "\u0414\u0436\u0435\u043A\u0441\u043E\u043D \u041F\u0440\u0430\u0439\u0441",
-      nick: "\u0413\u043E\u043B\u043B\u0438\u0432\u0443\u0434",
+      id: "rein",
+      model: "boxer",
+      name: "\u041C\u0430\u0440\u043A\u0443\u0441 \u0420\u0435\u0439\u043D",
+      nick: "\u041F\u0430\u043B\u0430\u0447",
       country: "US",
-      weight: "\u041F\u043E\u043B\u0443\u0441\u0440\u0435\u0434\u043D\u0438\u0439 \u0432\u0435\u0441",
-      style: "outboxer",
+      weight: "\u0422\u044F\u0436\u0451\u043B\u044B\u0439 \u0432\u0435\u0441",
+      style: "slugger",
       stance: "orthodox",
-      age: 26,
-      record: "18-1-0 (11 KO)",
-      stats: { power: 72, speed: 96, stamina: 74, chin: 58, defense: 82, footwork: 92 },
-      traits: ["showman", "quickHands", "counterMaster"],
-      look: {
-        height: 1.84,
-        bulk: 0.93,
-        muscle: 0.9,
-        belly: 0,
-        skin: "#8a5a3a",
-        hair: "mohawk",
-        hairColor: "#d8b040",
-        beard: "none",
-        beardColor: "#111111",
-        eye: "#2a1a10",
-        trunks: "#e8e8e8",
-        trim: "#d4af37",
-        gloves: "#d4af37",
-        boots: "#e8e8e8",
-        socks: "#ffffff",
-        mouth: "#d4af37"
-      }
+      age: 33,
+      record: "31-4-0 (28 KO)",
+      bio: "\u0422\u0430\u0442\u0443\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u043D\u043E\u043A\u0430\u0443\u0442\u0451\u0440 \u0438\u0437 \u043F\u043E\u0434\u043F\u043E\u043B\u044C\u043D\u044B\u0445 \u0431\u043E\u0451\u0432. \u041E\u0434\u0438\u043D \u0442\u043E\u0447\u043D\u044B\u0439 \u0443\u0434\u0430\u0440 \u2014 \u0438 \u0441\u0432\u0435\u0442 \u0433\u0430\u0441\u043D\u0435\u0442.",
+      stats: { power: 95, speed: 60, stamina: 70, chin: 86, defense: 64, footwork: 58 },
+      traits: ["heavyHands", "ironChin", "finisher"],
+      look: { height: 1.9, bulk: 1.15 }
+    },
+    {
+      id: "kai",
+      model: "thai",
+      name: "\u041A\u0430\u0439 \u0421\u043E\u043C\u0447\u0430\u0439",
+      nick: "\u041A\u043E\u0431\u0440\u0430",
+      country: "TH",
+      weight: "\u041F\u043E\u043B\u0443\u0441\u0440\u0435\u0434\u043D\u0438\u0439 \u0432\u0435\u0441",
+      style: "counter",
+      stance: "orthodox",
+      age: 27,
+      record: "45-3-0 (30 KO)",
+      bio: "\u0427\u0435\u043C\u043F\u0438\u043E\u043D \u0442\u0430\u0439\u0441\u043A\u043E\u0433\u043E \u0431\u043E\u043A\u0441\u0430. \u041B\u043E\u0432\u0438\u0442 \u043D\u0430 \u0432\u0441\u0442\u0440\u0435\u0447\u043D\u044B\u0445 \u0438 \u0443\u0445\u043E\u0434\u0438\u0442 \u043E\u0442 \u0443\u0434\u0430\u0440\u043E\u0432, \u0431\u0443\u0434\u0442\u043E \u0438\u0445 \u043D\u0435 \u0431\u044B\u043B\u043E.",
+      stats: { power: 78, speed: 94, stamina: 84, chin: 70, defense: 90, footwork: 92 },
+      traits: ["counterMaster", "quickHands", "slick"],
+      look: { height: 1.76, bulk: 1 }
     }
   ];
 
@@ -26985,6 +26832,7 @@ void main() {
       if (a.traits.has("heavyHands")) dmg *= 1.15;
       if (p.power) dmg *= 1.5;
       if (p.weak) dmg *= 0.6;
+      if (p.crit) dmg *= 1.8;
       dmg *= a.staminaFactor();
       const counter = this.state === "punch" && this.punch && this.punch.phase !== "rec" || this.state === "feint";
       let counterMul = 1;
@@ -27226,7 +27074,8 @@ void main() {
           backShift += -0.12 * fallK;
         }
       }
-      P.pelvis.copy(this.pos).setY(pelvisY).addScaledVector(lft, lateralShift).addScaledVector(fwd, backShift);
+      const gy = this.pos.y;
+      P.pelvis.copy(this.pos).setY(pelvisY + gy + (this.poseLift || 0)).addScaledVector(lft, lateralShift).addScaledVector(fwd, backShift);
       composeYRZX(P.qPelvis, qRoot, twist * 0.45, roll * 0.3, pitch * 0.25);
       composeYRZX(P.qChest, qRoot, twist, roll, pitch);
       tmpQ.copy(P.qPelvis).slerp(P.qChest, 0.5);
@@ -27248,7 +27097,7 @@ void main() {
         const side = i === 0 ? 1 : -1;
         P.hip[i].copy(P.pelvis).add(t1.set(side * d.hipW, -d.hipToPelvis, 0).applyQuaternion(P.qPelvis));
         const foot = this.feet[i];
-        P.ankle[i].copy(foot.pos).setY(d.ankle + foot.lift);
+        P.ankle[i].copy(foot.pos).setY(foot.pos.y + d.ankle + foot.lift);
         P.footLift[i] = foot.lift;
         const pole = t2.copy(fwd).addScaledVector(lft, side * 0.25);
         if (fallG > 0) pole.addScaledVector(UP, fallG * 1.5);
@@ -27298,7 +27147,8 @@ void main() {
       if (this.fall > 0) {
         if (this.fallType === "back") {
           const lie = t1.copy(P.shoulder[i]).addScaledVector(lft, side * 0.28).addScaledVector(fwd, 0.05);
-          lie.y = Math.max(0.1, lie.y * (1 - fallG));
+          const gy = this.pos.y;
+          lie.y = Math.max(gy + 0.1, gy + (lie.y - gy) * (1 - fallG));
           out.lerp(lie, fallG);
           out.addScaledVector(lft, side * 0.12 * fallK * (1 - fallG));
           out.y -= 0.15 * fallK * (1 - fallG);
@@ -27306,7 +27156,7 @@ void main() {
           const rear = !isLead;
           if (rear) {
             const g = t1.copy(this.pos).addScaledVector(fwd, 0.42).addScaledVector(lft, side * 0.18);
-            g.y = 0.09;
+            g.y = this.pos.y + 0.09;
             out.lerp(g, fallK);
           } else {
             out.lerp(t1.copy(P.chest).addScaledVector(fwd, 0.18).addScaledVector(lft, side * 0.05).addScaledVector(UP, -0.12), fallK);
@@ -27444,9 +27294,9 @@ void main() {
           const w = p.phase === "ext" ? 1 : p.phase === "rec" ? 1 - smooth(p.t / p.rec) : 0;
           desired.addScaledVector(fwd, 0.06 * w);
         }
-        desired.y = 0;
+        desired.y = this.pos.y;
         const f = this.feet[i];
-        if (this.snapFeet) {
+        if (this.snapFeet || this.airborne || Math.abs(f.pos.y - desired.y) > 0.05) {
           f.pos.copy(desired);
           f.stepping = false;
           f.lift = 0;
@@ -27516,13 +27366,30 @@ void main() {
         const f = new Fighter(def, i);
         const x = (i - (keys.length - 1) / 2) * 1.3;
         if (q.get("norig")) ch.root.position.x = x;
-        f.place(x, 0, mode === "fight" ? i % 2 ? -Math.PI / 2 : Math.PI / 2 : 0);
+        f.place(x, 0, mode === "fight" ? i % 2 ? -Math.PI / 2 : Math.PI / 2 : +(q.get("yaw") || 0) * (i + 1));
         if (mode === "fight") f.place(i % 2 ? 0.5 : -0.5, 0, i % 2 ? -Math.PI / 2 : Math.PI / 2);
         chars.push(ch);
         fighters.push(f);
       }
       const dbg = chars.map((c) => {
         const o = {};
+        let foreign = 0, tot = 0;
+        c.root.traverse((n) => {
+          if (n.isSkinnedMesh) for (const b of n.skeleton.bones) {
+            tot++;
+            let a = b, ok = false;
+            while (a) {
+              if (a === c.root) ok = true;
+              a = a.parent;
+            }
+            if (!ok) foreign++;
+          }
+        });
+        o.foreign = foreign + "/" + tot;
+        o.skinned = [];
+        c.root.traverse((n) => {
+          if (n.isSkinnedMesh) o.skinned.push(n.name + ":" + n.skeleton.bones.length);
+        });
         c.root.traverse((n) => {
           if (n.isBone && ["hips", "head", "footL", "handL"].includes(n.name)) o[n.name] = n.getWorldPosition(new Vector3()).toArray().map((v) => +v.toFixed(2));
           if (n.isSkinnedMesh) {

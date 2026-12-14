@@ -1,6 +1,7 @@
 // Arena: ring, ropes, corner pads, ringside, crowd, lights.
 import * as THREE from 'three';
 import { RING_HALF, GAME_TITLE } from './config.js';
+import { ARENA } from './world.js';
 import { rand } from './mathutil.js';
 
 function canvasTex(w, h, draw, repeat = null) {
@@ -222,23 +223,22 @@ export class Arena {
     floor.position.y = -1.0;
     floor.receiveShadow = true;
     G.add(floor);
-    // press tables
-    const tableMat = new THREE.MeshStandardMaterial({ color: 0x0a0d18, roughness: 0.6 });
-    const screenMat = new THREE.MeshStandardMaterial({ color: 0x223355, emissive: 0x3355aa, emissiveIntensity: 0.6 });
-    for (let side = 0; side < 4; side++) {
-      const a = (side * Math.PI) / 2;
-      const d = RING_HALF + 1.7;
-      const t = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.75, 0.7), tableMat);
-      t.position.set(Math.sin(a) * d, -0.62, Math.cos(a) * d);
-      t.rotation.y = a;
-      G.add(t);
-      for (let k = -2; k <= 2; k++) {
-        const sc = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 0.02), screenMat);
-        sc.position.set(Math.sin(a) * (d - 0.1) + Math.cos(a) * k * 1.0, -0.13, Math.cos(a) * (d - 0.1) - Math.sin(a) * k * 1.0);
-        sc.rotation.y = a + Math.PI;
-        sc.rotation.x = 0.25;
-        G.add(sc);
-      }
+    // padded barrier around the fighting area
+    const barTex = canvasTex(1024, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#0b0e18'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#c41e2a'; ctx.fillRect(0, 0, w, 10);
+      ctx.font = 'bold 64px Impact, Arial Black, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e0b84a'; ctx.fillText('NO RULES  ★  TITLE SHOT  ★  NO MERCY', w / 2, h / 2 + 6);
+    });
+    barTex.wrapS = THREE.RepeatWrapping; barTex.repeat.set(3, 1);
+    const barMat = new THREE.MeshStandardMaterial({ map: barTex, roughness: 0.7 });
+    for (let i = 0; i < 4; i++) {
+      const a2 = (i * Math.PI) / 2;
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(ARENA * 2 + 0.3, 1.1, 0.15), barMat);
+      wall.position.set(Math.sin(a2) * (ARENA + 0.08), -0.45, Math.cos(a2) * (ARENA + 0.08));
+      wall.rotation.y = a2;
+      wall.receiveShadow = true;
+      G.add(wall);
     }
     // lighting rig above the ring
     const trussMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, metalness: 0.7, roughness: 0.4 });
@@ -251,6 +251,22 @@ export class Arena {
       G.add(bar);
     }
     const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3dd, emissiveIntensity: 3 });
+    // fake volumetric light shafts in the arena haze
+    const coneGeo = new THREE.ConeGeometry(1.1, 7.6, 24, 1, true);
+    coneGeo.translate(0, -3.8, 0);
+    const cc = coneGeo.attributes.position;
+    const cols = new Float32Array(cc.count * 3);
+    for (let i = 0; i < cc.count; i++) { const k = 1 - Math.min(1, -cc.getY(i) / 7.6); cols[i * 3] = cols[i * 3 + 1] = cols[i * 3 + 2] = k * k; }
+    coneGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const coneMat = new THREE.MeshBasicMaterial({ color: 0xfff1dc, vertexColors: true, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    for (const [x, z] of [[-2.6, -3.4], [0, -3.4], [2.6, -3.4], [-2.6, 3.4], [0, 3.4], [2.6, 3.4], [-3.4, 0], [3.4, 0]]) {
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(x, y - 0.2, z);
+      cone.lookAt(x * 0.15, -1, z * 0.15);
+      cone.rotateX(-Math.PI / 2);
+      cone.renderOrder = 5;
+      G.add(cone);
+    }
     for (let i = -2; i <= 2; i++) for (const s of [-1, 1]) {
       const l1 = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 14), lampMat);
       l1.position.set(i * 1.3, y - 0.2, s * T);
@@ -290,7 +306,7 @@ export class Arena {
     const rowsPerSide = this.quality === 'low' ? 8 : 13;
     for (let side = 0; side < 4; side++) {
       for (let r = 0; r < rowsPerSide; r++) {
-        const d = RING_HALF + 3.0 + r * 0.95;
+        const d = ARENA + 1.1 + r * 0.95;
         const width = d * 2 + 1;
         const n = Math.floor(width / 0.62);
         for (let k = 0; k < n; k++) {
@@ -299,7 +315,7 @@ export class Arena {
           const a = (side * Math.PI) / 2;
           const x = Math.sin(a) * d + Math.cos(a) * t;
           const z = Math.cos(a) * d - Math.sin(a) * t;
-          const y = -1.0 + r * 0.42 + (r > 2 ? 0.3 : 0);
+          const y = -0.6 + r * 0.42;
           seats.push({ x, y, z, rot: a + Math.PI + rand(-0.3, 0.3), s: rand(0.9, 1.1), ph: Math.random() * 10 });
         }
       }
@@ -325,9 +341,10 @@ export class Arena {
     for (let side = 0; side < 4; side++) {
       const a = (side * Math.PI) / 2;
       for (let r = 0; r < rowsPerSide; r++) {
-        const d = RING_HALF + 3.0 + r * 0.95;
-        const step = new THREE.Mesh(new THREE.BoxGeometry(d * 2 + 2, 0.42 * (r + 1) + (r > 2 ? 0.3 : 0), 0.95), standMat);
-        step.position.set(Math.sin(a) * (d + 0.1), -1.0 + (0.42 * (r + 1) + (r > 2 ? 0.3 : 0)) / 2 - 0.42 + 0.0, Math.cos(a) * (d + 0.1));
+        const d = ARENA + 1.1 + r * 0.95;
+        const hh = 0.4 + 0.42 * r;
+        const step = new THREE.Mesh(new THREE.BoxGeometry(d * 2 + 2, hh, 0.95), standMat);
+        step.position.set(Math.sin(a) * (d + 0.1), -1.0 + hh / 2, Math.cos(a) * (d + 0.1));
         step.rotation.y = a;
         this.group.add(step);
       }
@@ -352,7 +369,7 @@ export class Arena {
     const ex = this.excite;
     const n = seats.length;
     const step = 3;
-    const off = Math.floor(time * 60) % step;
+    const off = ((Math.floor(time * 60) % step) + step) % step;
     for (let i = off; i < n; i += step) {
       const st = seats[i];
       const jump = Math.max(0, Math.sin(time * (5 + (st.ph % 3)) + st.ph)) * 0.18 * Math.max(0, ex - 0.25 - (st.ph % 1) * 0.6);

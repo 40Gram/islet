@@ -1,16 +1,26 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { ROSTER, DEFAULT_SETTINGS, DIFFICULTY, STEP, TRAITS, GAME_TITLE } from './config.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { ROSTER, DEFAULT_SETTINGS, DIFFICULTY, STEP, TRAITS, STYLES, GAME_TITLE } from './config.js';
 import { InputManager, padLabel } from './input.js';
-import { Fighter, blankInput } from './fighter.js';
-import { Match } from './match.js';
-import { FighterModel } from './model.js';
+import { blankInput } from './fighter.js';
+import { Brawler } from './brawler.js';
+import { BrawlMatch } from './brawlmatch.js';
+import { World } from './world.js';
+import { CHARACTERS, createCharacter, updateCharacter, loadGLTF } from './characters.js';
+import { WEAPONS, WEAPON_LIST } from './weapons.js';
+import { Props } from './props.js';
 import { Arena } from './arena.js';
 import { CameraDirector } from './camera.js';
 import { Effects } from './effects.js';
 import { Audio } from './audio.js';
-import { injectCSS, el, esc, fighterCard, rosterDots, fmtClock, glyphs } from './ui.js';
-import { pick, chance, clamp } from './mathutil.js';
+import { injectCSS, el, esc, statRows, fmtClock, glyphs } from './ui.js';
+import { chance, clamp } from './mathutil.js';
+import { makeGradePass } from './grade.js';
 
 // ------------------------------------------------------------------ settings
 function loadSettings() {
@@ -20,20 +30,32 @@ function loadSettings() {
 function saveSettings() { try { localStorage.setItem('titleshot.settings', JSON.stringify(S)); } catch (e) { /* ignore */ } }
 const S = loadSettings();
 
+// asset urls: embedded (single-file build) or relative files (dev)
+const blobUrls = {};
+function assetUrl(file) {
+  if (blobUrls[file]) return blobUrls[file];
+  const emb = window.__ASSET_DATA && window.__ASSET_DATA[file];
+  if (emb) {
+    if (!blobUrls[file]) {
+      const bin = atob(emb);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      blobUrls[file] = URL.createObjectURL(new Blob([bytes], { type: 'model/gltf-binary' }));
+      window.__ASSET_DATA[file] = null; // free memory
+    }
+    return blobUrls[file];
+  }
+  return (window.__ASSET_BASE || 'assets/') + file;
+}
+
 // ------------------------------------------------------------------ renderer
 injectCSS();
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-function applyQuality() {
-  const pr = S.quality === 'high' ? Math.min(2, window.devicePixelRatio) : S.quality === 'medium' ? Math.min(1.25, window.devicePixelRatio) : 0.85;
-  renderer.setPixelRatio(pr);
-  renderer.shadowMap.enabled = S.quality !== 'low';
-}
-applyQuality();
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 document.body.appendChild(el('div', 'vignette'));
@@ -44,16 +66,37 @@ document.body.appendChild(uiRoot);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05060a);
-scene.fog = new THREE.FogExp2(0x05060a, 0.028);
+scene.fog = new THREE.FogExp2(0x05060a, 0.022);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.32;
+scene.environmentIntensity = 0.38;
 
-const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.05, 120);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.05, 140);
+
+// post-processing
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.16, 0.4, 0.96);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const grade = makeGradePass();
+composer.addPass(grade);
+let smaa = null;
+function applyQuality() {
+  const pr = S.quality === 'high' ? Math.min(2, window.devicePixelRatio) : S.quality === 'medium' ? Math.min(1.25, window.devicePixelRatio) : 0.85;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  renderer.shadowMap.enabled = S.quality !== 'low';
+  bloom.enabled = S.quality !== 'low';
+  if (!smaa) { smaa = new SMAAPass(window.innerWidth * pr, window.innerHeight * pr); composer.addPass(smaa); }
+  smaa.enabled = S.quality !== 'low';
+}
+applyQuality();
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 const arena = new Arena(scene, S.quality);
@@ -65,25 +108,27 @@ const input = new InputManager();
 
 // ------------------------------------------------------------------ app state
 const app = {
-  screen: 'splash',
+  screen: 'loading',
   mode: 'pvc',
-  slots: [null, null],   // {type:'human', device} | {type:'cpu'}
-  sel: [{ idx: 0, ready: false }, { idx: 1, ready: false }],
+  slots: [null, null],
+  sel: [{ idx: 0, w: 0, ready: false }, { idx: 1, w: 1, ready: false }],
   menuIndex: 0,
   match: null,
-  models: [null, null, null],
-  previewFighters: null,
-  pending: null,         // accumulated pressed flags until a logic step consumes them
+  chars: [null, null],
+  preview: null,
+  props: null,
+  pending: null,
   acc: 0,
   paused: false,
   resultsShown: false,
   hudCache: {},
-  lastDefs: null,
-  breakSkipped: false,
+  last: null,
+  loadToken: 0,
 };
 
 input.onConnect = (gp, on) => {
-  toast(on ? `Подключён: ${padLabel(gp ? input.pads.get(gp.index)?.kind || 'generic' : 'generic')}` : 'Геймпад отключён');
+  const st = gp ? input.pads.get(gp.index) : null;
+  toast(on ? `Подключён: ${padLabel(st ? st.kind : 'generic')}` : 'Геймпад отключён');
 };
 
 function toast(text) {
@@ -91,7 +136,6 @@ function toast(text) {
   uiRoot.appendChild(t);
   setTimeout(() => t.remove(), 2600);
 }
-
 function devName(d) {
   if (!d) return '';
   if (d.type === 'kb') return 'Клавиатура';
@@ -103,7 +147,6 @@ function allDevices() {
   for (const p of input.connectedPads()) list.push({ type: 'pad', index: p.index, kind: p.kind });
   return list;
 }
-// merged menu input from every device
 function menuAll(dt) {
   const out = { up: false, down: false, left: false, right: false, confirm: false, back: false, start: false, alt: false, alt2: false, dev: null };
   for (const d of allDevices()) {
@@ -113,45 +156,37 @@ function menuAll(dt) {
   return out;
 }
 
-// ------------------------------------------------------------------ models
-function setModel(slot, fighter) {
-  const old = app.models[slot];
-  if (old) { scene.remove(old.group); old.dispose(); }
-  if (!fighter) { app.models[slot] = null; return; }
-  const m = new FighterModel(fighter, S.quality);
-  scene.add(m.group);
-  app.models[slot] = m;
+// ------------------------------------------------------------------ characters
+function removeChar(i) {
+  const c = app.chars[i];
+  if (c) scene.remove(c.root);
+  app.chars[i] = null;
 }
-
-function setupPreview() {
-  const a = new Fighter(ROSTER[app.sel[0].idx], 0);
-  const b = new Fighter(ROSTER[app.sel[1].idx], 1);
-  a.place(-0.95, 0.2, Math.PI / 2 - 0.5);
-  b.place(0.95, 0.2, -Math.PI / 2 + 0.5);
-  for (const f of [a, b]) { f.setState('scripted'); f.forcedMove = { target: null, faceYaw: f.yaw }; }
-  app.previewFighters = [a, b];
-  setModel(0, a); setModel(1, b);
-}
-
-function updatePreview(dt, t) {
-  const pf = app.previewFighters;
-  if (!pf) return;
-  for (let i = 0; i < 2; i++) {
-    const f = pf[i];
-    f.update(dt, blankInput(), null, null);
-    f.computePose(null, t, dt);
+async function setChar(i, def, fighter) {
+  const token = ++app.loadToken;
+  const ch = await createCharacter(def.model, assetUrl);
+  if (token !== app.loadToken && app.screen === 'select') {
+    // a newer request superseded this one for preview: still fine to use if same def
   }
+  removeChar(i);
+  ch.fighter = fighter;
+  app.chars[i] = ch;
+  scene.add(ch.root);
+  return ch;
 }
 
-function refreshPreviewFighter(i) {
-  const pf = app.previewFighters;
-  if (!pf) return;
-  const f = new Fighter(ROSTER[app.sel[i].idx], i);
-  const old = pf[i];
-  f.place(old.pos.x, old.pos.z, old.yaw);
-  f.setState('scripted'); f.forcedMove = { target: null, faceYaw: old.yaw };
-  pf[i] = f;
-  setModel(i, f);
+async function preloadAll(onProgress) {
+  const files = [...new Set(ROSTER.map((d) => CHARACTERS[d.model].file))];
+  let done = 0;
+  for (const f of files) {
+    await loadGLTF(assetUrl(f));
+    done++; onProgress && onProgress(done / files.length);
+  }
+  // measure skeleton dimensions once so gameplay matches the visuals
+  for (const def of ROSTER) {
+    const ch = await createCharacter(def.model, assetUrl);
+    def.dims = ch.dims;
+  }
 }
 
 // ------------------------------------------------------------------ screens
@@ -160,6 +195,7 @@ function show(screen) {
   app.menuIndex = 0;
   uiRoot.innerHTML = '';
   app.hudCache = {};
+  menuItems = [];
   render[screen] && render[screen]();
 }
 
@@ -168,10 +204,10 @@ function drawMenu(container, items) {
   menuItems = items;
   const m = el('div', 'menu');
   items.forEach((it, i) => {
-    const d = el('div', 'item' + (i === app.menuIndex ? ' sel' : '') + (it.disabled ? ' disabled' : ''));
+    const d = el('div', 'item' + (i === app.menuIndex ? ' sel' : ''));
     d.innerHTML = `<span>${esc(it.label)}</span>${it.value !== undefined ? `<span class="val">${esc(it.value())}</span>` : ''}`;
     d.addEventListener('mouseenter', () => { app.menuIndex = i; refreshMenu(); });
-    d.addEventListener('click', () => { audio.init(); app.menuIndex = i; it.onSelect ? it.onSelect() : it.onRight && it.onRight(); refreshMenu(); });
+    d.addEventListener('click', () => { audio.init(); app.menuIndex = i; (it.onSelect || it.onRight || (() => {}))(); refreshMenu(); });
     m.appendChild(d);
   });
   container.appendChild(m);
@@ -181,50 +217,54 @@ function refreshMenu() {
   if (!app.menuEl) return;
   [...app.menuEl.children].forEach((d, i) => {
     const it = menuItems[i];
-    d.className = 'item' + (i === app.menuIndex ? ' sel' : '') + (it.disabled ? ' disabled' : '');
+    if (!it) return;
+    d.className = 'item' + (i === app.menuIndex ? ' sel' : '');
     if (it.value !== undefined) d.querySelector('.val').textContent = it.value();
   });
 }
 function navMenu(m, onBack) {
-  if (!menuItems.length) return;
+  if (!menuItems.length) { if (m.back && onBack) onBack(); return; }
   if (m.up) { app.menuIndex = (app.menuIndex - 1 + menuItems.length) % menuItems.length; refreshMenu(); audio.tick(); }
   if (m.down) { app.menuIndex = (app.menuIndex + 1) % menuItems.length; refreshMenu(); audio.tick(); }
   const it = menuItems[app.menuIndex];
   if (m.left && it.onLeft) { it.onLeft(); refreshMenu(); audio.tick(); }
   if (m.right && it.onRight) { it.onRight(); refreshMenu(); audio.tick(); }
-  if (m.confirm && !it.disabled) { (it.onSelect || it.onRight || (() => {}))(m.dev); refreshMenu(); }
+  if (m.confirm) { (it.onSelect || it.onRight || (() => {}))(m.dev); refreshMenu(); }
   if (m.back && onBack) onBack();
 }
-
 const cycle = (arr, cur, dir) => arr[(arr.indexOf(cur) + dir + arr.length) % arr.length];
-const ROUNDS = [1, 3, 4, 6, 8, 10, 12];
-const LENGTHS = [60, 90, 120, 180];
 const DIFFS = Object.keys(DIFFICULTY);
 const QUAL = ['high', 'medium', 'low'];
-
+function toggle(k) { return () => { S[k] = !S[k]; if (k === 'voice') audio.voice = S.voice; saveSettings(); }; }
 function settingsItems() {
+  const vol = (d) => () => { S.volume = clamp(Math.round((S.volume + d) * 10) / 10, 0, 1); audio.setVolume(S.volume); saveSettings(); };
   return [
-    { label: 'Раунды', value: () => S.rounds, onLeft: () => { S.rounds = cycle(ROUNDS, S.rounds, -1); saveSettings(); }, onRight: () => { S.rounds = cycle(ROUNDS, S.rounds, 1); saveSettings(); } },
-    { label: 'Длительность раунда', value: () => fmtClock(S.roundLength), onLeft: () => { S.roundLength = cycle(LENGTHS, S.roundLength, -1); saveSettings(); }, onRight: () => { S.roundLength = cycle(LENGTHS, S.roundLength, 1); saveSettings(); } },
     { label: 'Сложность компьютера', value: () => DIFFICULTY[S.difficulty].name, onLeft: () => { S.difficulty = cycle(DIFFS, S.difficulty, -1); saveSettings(); }, onRight: () => { S.difficulty = cycle(DIFFS, S.difficulty, 1); saveSettings(); } },
-    { label: 'Интерфейс в бою', value: () => (S.hud === 'full' ? 'Полный' : 'Минимальный'), onLeft: () => { S.hud = S.hud === 'full' ? 'minimal' : 'full'; saveSettings(); }, onRight: () => { S.hud = S.hud === 'full' ? 'minimal' : 'full'; saveSettings(); } },
-    { label: 'Громкость', value: () => `${Math.round(S.volume * 100)}%`, onLeft: () => { S.volume = clamp(Math.round((S.volume - 0.1) * 10) / 10, 0, 1); audio.setVolume(S.volume); saveSettings(); }, onRight: () => { S.volume = clamp(Math.round((S.volume + 0.1) * 10) / 10, 0, 1); audio.setVolume(S.volume); saveSettings(); } },
-    { label: 'Голос диктора и рефери', value: () => (S.voice ? 'Вкл' : 'Выкл'), onLeft: () => { S.voice = !S.voice; audio.voice = S.voice; saveSettings(); }, onRight: () => { S.voice = !S.voice; audio.voice = S.voice; saveSettings(); } },
-    { label: 'Вибрация геймпада', value: () => (S.rumble ? 'Вкл' : 'Выкл'), onLeft: () => { S.rumble = !S.rumble; saveSettings(); }, onRight: () => { S.rumble = !S.rumble; saveSettings(); } },
-    { label: 'Качество графики', value: () => ({ high: 'Высокое', medium: 'Среднее', low: 'Низкое' }[S.quality]), onLeft: () => { S.quality = cycle(QUAL, S.quality, -1); saveSettings(); applyQuality(); }, onRight: () => { S.quality = cycle(QUAL, S.quality, 1); saveSettings(); applyQuality(); } },
+    { label: 'Громкость', value: () => `${Math.round(S.volume * 100)}%`, onLeft: vol(-0.1), onRight: vol(0.1) },
+    { label: 'Голос комментатора', value: () => (S.voice ? 'Вкл' : 'Выкл'), onLeft: toggle('voice'), onRight: toggle('voice') },
+    { label: 'Вибрация геймпада', value: () => (S.rumble ? 'Вкл' : 'Выкл'), onLeft: toggle('rumble'), onRight: toggle('rumble') },
+    { label: 'Подсказки кнопок', value: () => (S.hud === 'full' ? 'Вкл' : 'Выкл'), onLeft: () => { S.hud = S.hud === 'full' ? 'minimal' : 'full'; saveSettings(); }, onRight: () => { S.hud = S.hud === 'full' ? 'minimal' : 'full'; saveSettings(); } },
+    { label: 'Качество графики', value: () => ({ high: 'Ультра', medium: 'Среднее', low: 'Низкое' }[S.quality]), onLeft: () => { S.quality = cycle(QUAL, S.quality, -1); saveSettings(); applyQuality(); }, onRight: () => { S.quality = cycle(QUAL, S.quality, 1); saveSettings(); applyQuality(); } },
   ];
 }
 
+const LOGO = `<div class="logo">${GAME_TITLE}<small>МЯСОРУБКА БЕЗ ПРАВИЛ</small></div>`;
+
 const render = {
+  loading() {
+    const s = el('div', 'screen');
+    s.innerHTML = `${LOGO}<div class="splash" id="loadtxt">Загрузка бойцов… 0%</div>`;
+    uiRoot.appendChild(s);
+  },
   splash() {
     const s = el('div', 'screen');
-    s.innerHTML = `<div class="logo">${GAME_TITLE}<small>БОКС · ЛОКАЛЬНЫЙ МУЛЬТИПЛЕЕР</small></div><div class="splash">Нажмите любую кнопку на геймпаде, Enter или кликните</div>`;
+    s.innerHTML = `${LOGO}<div class="splash">Нажмите любую кнопку на геймпаде, Enter или кликните</div>`;
     s.addEventListener('click', () => { audio.init(); show('menu'); });
     uiRoot.appendChild(s);
   },
   menu() {
     const s = el('div', 'screen');
-    s.innerHTML = `<div class="logo">${GAME_TITLE}<small>БОКС · ЛОКАЛЬНЫЙ МУЛЬТИПЛЕЕР</small></div>`;
+    s.innerHTML = LOGO;
     drawMenu(s, [
       { label: 'Игрок против компьютера', onSelect: () => { app.mode = 'pvc'; show('join'); } },
       { label: 'Игрок против игрока', onSelect: () => { app.mode = 'pvp'; show('join'); } },
@@ -233,15 +273,14 @@ const render = {
       { label: 'Настройки', onSelect: () => show('settings') },
     ]);
     const pads = input.connectedPads();
-    const h = el('div', 'hint', pads.length ? `Геймпады: ${pads.map((p) => padLabel(p.kind)).join(', ')}` : 'Геймпад не найден — подключите DualSense/DualShock и нажмите любую кнопку на нём');
-    s.appendChild(h);
+    s.appendChild(el('div', 'hint', pads.length ? `Геймпады: ${pads.map((p) => padLabel(p.kind)).join(', ')}` : 'Подключите DualSense / DualShock и нажмите любую кнопку на нём'));
     uiRoot.appendChild(s);
   },
   settings() {
     const s = el('div', 'screen');
     s.innerHTML = `<div class="title">НАСТРОЙКИ</div>`;
-    drawMenu(s, [...settingsItems(), { label: 'Назад', onSelect: () => show(app.returnTo || 'menu') }]);
-    s.appendChild(el('div', 'hint', '◀ ▶ — изменить значение · <b>○ / Esc</b> — назад'));
+    drawMenu(s, [...settingsItems(), { label: 'Назад', onSelect: () => show('menu') }]);
+    s.appendChild(el('div', 'hint', '◀ ▶ — изменить · <b>○ / Esc</b> — назад'));
     uiRoot.appendChild(s);
   },
   controls() {
@@ -250,50 +289,51 @@ const render = {
     <div class="panel controls" style="margin-top:18px">
       <div>
         <h3>ГЕЙМПАД (PS5 / PS4)</h3>
-        <div class="row"><b>Левый стик</b><span>Передвижение по рингу</span></div>
-        <div class="row"><b>Правый стик</b><span>Уклоны: ◀ ▶ в сторону, ▼ нырок, ▲ отклон назад</span></div>
-        <div class="row"><b>□</b><span>Джеб</span></div>
-        <div class="row"><b>△</b><span>Кросс (прямой задней)</span></div>
-        <div class="row"><b>✕ / ○</b><span>Боковой передней / задней рукой</span></div>
-        <div class="row"><b>R2 + □/✕ · △/○</b><span>Апперкот передней · задней</span></div>
-        <div class="row"><b>L1 + удар</b><span>Удар в корпус</span></div>
-        <div class="row"><b>R1 + удар</b><span>Силовой удар: медленнее, но мощнее</span></div>
-        <div class="row"><b>L2</b><span>Блок головы · <b>L2 + L1</b> — блок корпуса</span></div>
-        <div class="row"><b>L3 / R3</b><span>Финт / Клинч (вплотную)</span></div>
-        <div class="row"><b>Крестовина ▲</b><span>Дразнилка (на дистанции)</span></div>
-        <div class="row"><b>Share / Touchpad</b><span>Сменить камеру</span></div>
-        <div class="row"><b>Options</b><span>Пауза</span></div>
+        <div class="row"><b>Левый стик</b><span>Передвижение (вверх — к сопернику)</span></div>
+        <div class="row"><b>Правый стик</b><span>Уклоны корпусом: ◀ ▶, ▼ нырок, ▲ отклон</span></div>
+        <div class="row"><b>□ · △</b><span>Джеб · Кросс</span></div>
+        <div class="row"><b>✕ · ○</b><span>Боковые удары</span></div>
+        <div class="row"><b>R2 + удар</b><span>Апперкот</span></div>
+        <div class="row"><b>L1 + удар</b><span>В корпус</span></div>
+        <div class="row"><b>R1 + удар</b><span>Силовой удар (может выбить за канаты)</span></div>
+        <div class="row"><b>L2</b><span>Блок. Нажать точно перед ударом — ПАРИРОВАНИЕ</span></div>
+        <div class="row"><b>R3 (нажать стик)</b><span>УВОРОТ рывком. Вовремя — КОНТРАТАКА</span></div>
+        <div class="row"><b>L3 (нажать стик)</b><span>ДЕЙСТВИЕ: захват, канаты, угол, оружие</span></div>
+        <div class="row"><b>Крестовина ▲</b><span>Дразнилка</span></div>
+        <div class="row"><b>Share / Touchpad</b><span>Камера</span></div>
       </div>
       <div>
         <h3>КЛАВИАТУРА</h3>
         <div class="row"><b>W A S D</b><span>Передвижение</span></div>
-        <div class="row"><b>Q / E</b><span>Уклон влево / вправо</span></div>
-        <div class="row"><b>C / X</b><span>Нырок / отклон назад</span></div>
-        <div class="row"><b>J · I</b><span>Джеб · Кросс</span></div>
-        <div class="row"><b>K · L</b><span>Боковой передней · задней</span></div>
-        <div class="row"><b>U · O</b><span>Апперкот передней · задней</span></div>
-        <div class="row"><b>Shift + удар</b><span>Силовой удар</span></div>
-        <div class="row"><b>V + удар</b><span>Удар в корпус</span></div>
-        <div class="row"><b>Пробел</b><span>Блок · <b>Пробел + V</b> — блок корпуса</span></div>
-        <div class="row"><b>F · G · T</b><span>Финт · Клинч · Дразнилка</span></div>
-        <div class="row"><b>Tab · Esc</b><span>Камера · Пауза</span></div>
-        <h3 style="margin-top:14px">НОКДАУН</h3>
-        <div style="opacity:.85">Держите <b>L2</b> и <b>R2</b> (на клавиатуре <b>Q</b> и <b>E</b>) так, чтобы белые метки были в зелёных зонах — тогда боксёр поднимется до счёта «10».</div>
-        <h3 style="margin-top:14px">СОВЕТЫ</h3>
-        <div style="opacity:.85">Удар во время замаха соперника — <b>контрудар</b> (больше урона). Промахи сжигают выносливость. Удары по корпусу снижают её максимум. Апперкот наказывает нырок, боковой — неподвижную голову.</div>
+        <div class="row"><b>Q / E · C / X</b><span>Уклоны · нырок / отклон</span></div>
+        <div class="row"><b>J · I · K · L</b><span>Джеб · Кросс · Боковые</span></div>
+        <div class="row"><b>U · O</b><span>Апперкоты</span></div>
+        <div class="row"><b>Shift / V + удар</b><span>Силовой / в корпус</span></div>
+        <div class="row"><b>Пробел</b><span>Блок / парирование</span></div>
+        <div class="row"><b>F</b><span>Уворот / контратака</span></div>
+        <div class="row"><b>G</b><span>Действие</span></div>
+        <div class="row"><b>T · Tab · Esc</b><span>Дразнилка · Камера · Пауза</span></div>
+        <h3 style="margin-top:12px">МЯСОРУБКА</h3>
+        <div style="opacity:.9;line-height:1.5">
+        • Действие у канатов — вылезти с ринга. У края ринга снаружи — залезть обратно.<br>
+        • Снаружи у ринга — достать СВОЁ оружие из-под ринга. Действие с оружием — бросить.<br>
+        • Действие в углу ринга — залезть на угол. Удар — ПРЫЖОК на соперника.<br>
+        • Действие вплотную — ЗАХВАТ. Направление + удар — БРОСОК (у канатов — за ринг).<br>
+        • Сильный удар у канатов выбивает соперника с ринга. Столы ломаются!<br>
+        • Оглушённый соперник пару секунд беззащитен — добивай!<br>
+        • Упал — держи L2 и R2 в зелёных зонах (Q / E), чтобы встать быстрее.</div>
       </div>
     </div>`;
     s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — назад'));
     uiRoot.appendChild(s);
   },
   join() {
-    if (app.mode === 'pvp') app.slots = [null, null];
-    else app.slots = [null, { type: 'cpu' }];
+    app.slots = app.mode === 'pvp' ? [null, null] : [null, { type: 'cpu' }];
     const s = el('div', 'screen');
     s.innerHTML = `<div class="title">${app.mode === 'pvp' ? 'ИГРОК ПРОТИВ ИГРОКА' : 'ИГРОК ПРОТИВ КОМПЬЮТЕРА'}</div>
-      <div class="sub">Нажмите <b>✕</b> на геймпаде (или <b>Enter</b> на клавиатуре), чтобы занять угол${app.mode === 'pvc' ? ' · ◀ ▶ — сменить угол' : ''}</div>
+      <div class="sub">Нажмите <b>✕</b> на геймпаде (или <b>Enter</b>), чтобы занять угол${app.mode === 'pvc' ? ' · ◀ ▶ — сменить угол' : ''}</div>
       <div class="slots"><div class="slot red" id="slot0"></div><div class="slot blue" id="slot1"></div></div>`;
-    s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — выйти из угла / назад · когда оба угла заняты — <b>✕ / Enter</b> для продолжения'));
+    s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — выйти / назад · когда углы заняты — <b>✕ / Enter</b>'));
     uiRoot.appendChild(s);
     drawSlots();
   },
@@ -301,19 +341,16 @@ const render = {
     const s = el('div', 'select');
     s.innerHTML = `<div class="card" id="card0"></div><div class="card blue" id="card1"></div>`;
     uiRoot.appendChild(s);
-    const r = el('div', 'roster'); r.id = 'roster';
-    uiRoot.appendChild(r);
     drawSelect();
   },
   prefight() {
     const s = el('div', 'screen');
     const a = ROSTER[app.sel[0].idx], b = ROSTER[app.sel[1].idx];
-    s.innerHTML = `<div class="title">${esc(a.nick)} <span style="opacity:.5">vs</span> ${esc(b.nick)}</div><div class="sub">Параметры боя</div>`;
-    const items = settingsItems().slice(0, 3);
-    if (!app.slots.some((x) => x.type === 'cpu')) items.splice(2, 1);
+    s.innerHTML = `<div class="title">${esc(a.nick)} <span style="opacity:.5">vs</span> ${esc(b.nick)}</div><div class="sub">Бой без правил до нокаута</div>`;
+    const items = app.slots.some((x) => x.type === 'cpu') ? [settingsItems()[0]] : [];
     drawMenu(s, [...items, { label: '▶  В БОЙ!', onSelect: () => startFight() }]);
     app.menuIndex = items.length; refreshMenu();
-    s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — назад к выбору бойцов'));
+    s.appendChild(el('div', 'hint', '<b>○ / Esc</b> — назад к выбору'));
     uiRoot.appendChild(s);
   },
   fight() {
@@ -321,27 +358,25 @@ const render = {
     h.innerHTML = `
       <div class="top">
         <div class="side left" id="side0"></div>
-        <div class="clock"><div class="rd" id="rd"></div><div class="tm" id="tm"></div></div>
+        <div class="clock"><div class="rd">БЕЗ ПРАВИЛ</div><div class="tm" id="tm">0:00</div></div>
         <div class="side right" id="side1"></div>
       </div>
       <div class="pops"><div class="popcol" id="pop0"></div><div class="popcol right" id="pop1"></div></div>
       <div class="center" id="center"></div>
+      <div class="prompt left" id="prompt0"></div><div class="prompt right" id="prompt1"></div>
+      <div id="getup0"></div><div id="getup1"></div>
       <div id="overlay"></div>`;
     uiRoot.appendChild(h);
     for (let i = 0; i < 2; i++) {
       const side = document.getElementById('side' + i);
       const f = app.match.fighters[i];
       side.innerHTML = `
-        <div class="name">${i === 0 ? '<span class="tag red">КРАСНЫЙ</span>' : ''}${esc(f.def.nick)}${i === 1 ? '<span class="tag blue">СИНИЙ</span>' : ''}</div>
+        <div class="name">${i === 0 ? '<span class="tag red">P1</span>' : ''}${esc(f.def.nick)}${i === 1 ? '<span class="tag blue">P2</span>' : ''}</div>
         <div class="bars">
-          <div class="lbl">ВЫНОСЛИВОСТЬ</div>
-          <div class="b st" id="st${i}"><i class="cap" id="stc${i}"></i><i class="v" id="stv${i}"></i></div>
-          <div class="full-only" style="display:flex;flex-direction:column;gap:4px">
-            <div class="lbl">ГОЛОВА</div><div class="b thin hp"><i class="v" id="hp${i}"></i></div>
-            <div class="lbl">КОРПУС</div><div class="b thin bd"><i class="v" id="bd${i}"></i></div>
-          </div>
+          <div class="b hpbar" id="hpb${i}"><i class="ghost" id="hpg${i}"></i><i class="v" id="hp${i}"></i></div>
+          <div class="b thin st" id="st${i}"><i class="cap" id="stc${i}"></i><i class="v" id="stv${i}"></i></div>
+          <div class="status" id="stat${i}"></div>
         </div>`;
-      if (S.hud !== 'full') side.querySelector('.full-only').style.display = 'none';
     }
   },
 };
@@ -351,28 +386,58 @@ function drawSlots() {
     const d = document.getElementById('slot' + i);
     if (!d) continue;
     const sl = app.slots[i];
-    const corner = `<div class="corner">${i === 0 ? 'КРАСНЫЙ УГОЛ' : 'СИНИЙ УГОЛ'}</div>`;
+    const corner = `<div class="corner">${i === 0 ? 'ИГРОК 1' : 'ИГРОК 2'}</div>`;
     if (!sl) d.innerHTML = `${corner}<div class="wait">Нажмите ✕ / Enter</div>`;
     else if (sl.type === 'cpu') d.innerHTML = `${corner}<div class="dev">🤖 Компьютер</div><div class="sub">${esc(DIFFICULTY[S.difficulty].name)}</div>`;
-    else d.innerHTML = `${corner}<div class="dev">🎮 ${esc(devName(sl.device))}</div><div class="sub">Игрок ${i + 1}</div>`;
+    else d.innerHTML = `${corner}<div class="dev">🎮 ${esc(devName(sl.device))}</div>`;
   }
 }
 
-function startSelect() {
+async function startSelect() {
   app.sel[0].ready = false; app.sel[1].ready = false;
   if (app.sel[0].idx === app.sel[1].idx) app.sel[1].idx = (app.sel[0].idx + 1) % ROSTER.length;
-  // clear any old match models
-  app.match = null;
-  setModel(2, null);
-  setupPreview();
+  cleanupMatch();
   show('select');
+  await setupPreview();
+}
+
+async function setupPreview() {
+  const world = new World();
+  const fs = [0, 1].map((i) => {
+    const f = new Brawler(ROSTER[app.sel[i].idx], i, world, WEAPON_LIST[app.sel[i].w]);
+    f.place(i === 0 ? -0.9 : 0.9, 0.1, i === 0 ? Math.PI / 2 - 0.45 : -Math.PI / 2 + 0.45);
+    f.setState('scripted'); f.forcedMove = { target: null, faceYaw: f.yaw };
+    return f;
+  });
+  app.preview = fs;
+  for (let i = 0; i < 2; i++) await refreshPreviewFighter(i);
+}
+
+async function refreshPreviewFighter(i) {
+  if (!app.preview) return;
+  const old = app.preview[i];
+  const f = new Brawler(ROSTER[app.sel[i].idx], i, old.world, WEAPON_LIST[app.sel[i].w]);
+  f.place(old.pos.x, old.pos.z, old.yaw);
+  f.setState('scripted'); f.forcedMove = { target: null, faceYaw: old.yaw };
+  app.preview[i] = f;
+  const req = (app.previewReq = app.previewReq || [0, 0]);
+  const token = ++req[i];
+  const ch = await createCharacter(ROSTER[app.sel[i].idx].model, assetUrl);
+  if (token !== req[i] || app.screen !== 'select' && app.screen !== 'prefight') return;
+  removeChar(i);
+  ch.fighter = f;
+  app.chars[i] = ch;
+  scene.add(ch.root);
+}
+
+function updatePreview(dt, t) {
+  if (!app.preview) return;
+  for (const f of app.preview) { f.update(dt, blankInput(), null, null); f.computePose(null, t, dt); }
 }
 
 function selectController(i) {
-  // returns the device that controls slot i in the select screen, or 'any'
   const sl = app.slots[i];
   if (sl.type === 'human') return sl.device;
-  // CPU slot: controlled by the first human whose own pick is done
   const humans = app.slots.map((x, k) => (x.type === 'human' ? k : -1)).filter((k) => k >= 0);
   if (humans.length === 0) return i === 0 || app.sel[0].ready ? 'any' : null;
   const h = humans[0];
@@ -386,26 +451,45 @@ function drawSelect() {
     const ctrl = selectController(i);
     const sl = app.slots[i];
     const g = glyphs(ctrl && ctrl !== 'any' ? ctrl : null);
+    const def = ROSTER[app.sel[i].idx];
+    const w = WEAPONS[WEAPON_LIST[app.sel[i].w]];
     const ctrlName = sl.type === 'cpu' ? 'КОМПЬЮТЕР' : devName(sl.device).toUpperCase();
-    const prompt = ctrl ? `◀ ▶ выбор · ${g.confirm} — готово` : 'ожидание…';
-    card.innerHTML = fighterCard(ROSTER[app.sel[i].idx], i, { ready: app.sel[i].ready, prompt, ctrl: ctrlName });
+    const traits = def.traits.map((t) => `<div class="trait"><b>${esc(TRAITS[t].name)}</b><span>${esc(TRAITS[t].desc)}</span></div>`).join('');
+    card.innerHTML = `
+      <div class="arrows"><span>◀</span><span class="who">${i === 0 ? 'ИГРОК 1' : 'ИГРОК 2'} · ${esc(ctrlName)}</span><span>▶</span></div>
+      <div class="nm">${esc(def.name)}</div>
+      <div class="nick">«${esc(def.nick)}» · ${esc(STYLES[def.style])}</div>
+      <div class="meta"><span>${esc(def.weight)}</span><span>${def.look.height.toFixed(2)} м</span><span>${esc(def.record)}</span></div>
+      <div class="ctrl" style="margin:2px 0 6px">${esc(def.bio)}</div>
+      ${statRows(def)}
+      <div class="traits">${traits}</div>
+      <div class="weapon"><span class="lbl">ОРУЖИЕ ПОД РИНГОМ ▲▼</span><b>${esc(w.name)}</b><span>${esc(w.desc)}</span></div>
+      <div class="ready ${app.sel[i].ready ? 'on' : ''}">${app.sel[i].ready ? 'ГОТОВ' : ctrl ? `◀ ▶ боец · ▲ ▼ оружие · ${g.confirm} — готово` : 'ожидание…'}</div>`;
   }
-  const r = document.getElementById('roster');
-  if (r) r.innerHTML = rosterDots(app.sel[0].idx, app.sel[1].idx);
 }
 
 // ------------------------------------------------------------------ fight
-function startFight(sameDefs) {
-  const defs = sameDefs || [ROSTER[app.sel[0].idx], ROSTER[app.sel[1].idx]];
-  app.lastDefs = defs;
+function cleanupMatch() {
+  if (app.props) { app.props.dispose(); app.props = null; }
+  app.match = null;
+  removeChar(0); removeChar(1);
+  app.preview = null;
+}
+
+async function startFight(same) {
+  const defs = same ? same.defs : [ROSTER[app.sel[0].idx], ROSTER[app.sel[1].idx]];
+  const weapons = same ? same.weapons : [WEAPON_LIST[app.sel[0].w], WEAPON_LIST[app.sel[1].w]];
+  app.last = { defs, weapons };
+  cleanupMatch();
+  show('loadingFight');
+  uiRoot.innerHTML = `<div class="screen">${LOGO}<div class="splash">Выход на арену…</div></div>`;
   const controllers = app.slots.map((sl) => (sl.type === 'cpu' ? { type: 'cpu', difficulty: S.difficulty } : { type: 'human', device: sl.device }));
-  app.match = new Match(defs, controllers, { rounds: S.rounds, roundLength: S.roundLength, difficulty: S.difficulty });
-  app.previewFighters = null;
-  setModel(0, app.match.fighters[0]);
-  setModel(1, app.match.fighters[1]);
-  setModel(2, app.match.ref);
-  app.acc = 0; app.paused = false; app.resultsShown = false; app.pending = null;
-  director.mode = 'fight';
+  const m = new BrawlMatch(defs, weapons, controllers, { difficulty: S.difficulty });
+  const chs = await Promise.all(defs.map((d) => createCharacter(d.model, assetUrl)));
+  for (let i = 0; i < 2; i++) { removeChar(i); chs[i].fighter = m.fighters[i]; app.chars[i] = chs[i]; scene.add(chs[i].root); }
+  app.match = m;
+  app.props = new Props(scene, m.world);
+  app.acc = 0; app.paused = false; app.resultsShown = false; app.pending = null; app.resultT = 0;
   show('fight');
   showIntro();
 }
@@ -415,27 +499,24 @@ function showIntro() {
   const ov = document.getElementById('overlay');
   const [a, b] = m.fighters;
   ov.innerHTML = `<div class="intro">
-    <div class="ic red"><div class="lbl">КРАСНЫЙ УГОЛ</div><div class="nm">${esc(a.def.name)}</div><div class="nick">«${esc(a.def.nick)}» · ${esc(a.def.record)}</div></div>
-    <div class="ic blue"><div class="lbl">СИНИЙ УГОЛ</div><div class="nm">${esc(b.def.name)}</div><div class="nick">«${esc(b.def.nick)}» · ${esc(b.def.record)}</div></div>
+    <div class="ic red"><div class="lbl">ИГРОК 1 · ${esc(WEAPONS[a.weaponChoice].name)}</div><div class="nm">${esc(a.def.name)}</div><div class="nick">«${esc(a.def.nick)}» · ${esc(a.def.record)}</div></div>
+    <div class="ic blue"><div class="lbl">ИГРОК 2 · ${esc(WEAPONS[b.weaponChoice].name)}</div><div class="nm">${esc(b.def.name)}</div><div class="nick">«${esc(b.def.nick)}» · ${esc(b.def.record)}</div></div>
   </div>
-  <div class="hint">${esc(S.rounds)} раунд(ов) по ${fmtClock(S.roundLength)} · ✕ / Enter — пропустить</div>`;
-  audio.say(`В красном углу, ${a.def.name}, по прозвищу ${a.def.nick}! В синем углу, ${b.def.name}, ${b.def.nick}!`, { interrupt: true, rate: 1.1 });
-  arena.cheer(0.8);
+  <div class="hint">Бой без правил до нокаута · ✕ / Enter — пропустить</div>`;
+  audio.say(`Сегодня без правил! ${a.def.name}, ${a.def.nick}, против ${b.def.name}, ${b.def.nick}!`, { interrupt: true, rate: 1.1 });
+  arena.cheer(0.9);
 }
 
-function humanDevices() {
-  return app.slots.filter((s) => s && s.type === 'human').map((s) => s.device);
-}
+function humanDevices() { return app.slots.filter((s) => s && s.type === 'human').map((s) => s.device); }
 
 function pop(side, text, cls = '') {
   const c = document.getElementById('pop' + side);
   if (!c) return;
   const p = el('div', 'pop ' + cls, esc(text));
   c.appendChild(p);
-  setTimeout(() => p.remove(), 950);
+  setTimeout(() => p.remove(), 1000);
   while (c.children.length > 4) c.firstChild.remove();
 }
-
 function centerMsg(html, ms = 1500) {
   const c = document.getElementById('center');
   if (!c) return;
@@ -443,14 +524,24 @@ function centerMsg(html, ms = 1500) {
   clearTimeout(app.centerTimer);
   if (ms) app.centerTimer = setTimeout(() => { if (c) c.innerHTML = ''; }, ms);
 }
-
-function rumbleFor(fIdx, strong, weak, ms) {
+function rumbleFor(i, strong, weak, ms) {
   if (!S.rumble || !app.match) return;
-  const c = app.match.controllers[fIdx];
+  const c = app.match.controllers[i];
   if (c.type === 'human') input.rumble(c.device, strong, weak, ms);
 }
+function hitFx(point, from, to, k, blood) {
+  const dir = new THREE.Vector3().subVectors(to, from).setY(0).normalize();
+  effects.burst(point, dir, 5 + Math.round(k * 9), 'sweat', 0.6 + k * 0.6);
+  if (blood) effects.burst(point, dir, 3 + Math.round(k * 5), 'blood', 0.8);
+}
 
-const COUNT_WORDS = ['', 'Раз', 'Два', 'Три', 'Четыре', 'Пять', 'Шесть', 'Семь', 'Восемь', 'Девять', 'Десять'];
+const LINES = {
+  ringOut: ['Его выбросили с ринга!', 'Полетел за канаты!', 'Вон с ринга!'],
+  table: ['Через стол!', 'Стол в щепки!', 'Вот это приземление!'],
+  dive: ['С угла! Полёт!', 'Прыжок с канатов!'],
+  weapon: ['Кувалдой по голове!', 'Это уже не бокс!', 'Без правил!'],
+  perfect: ['Ушёл!', 'Какая реакция!'],
+};
 
 function handleEvents() {
   const m = app.match;
@@ -460,96 +551,138 @@ function handleEvents() {
         const di = m.idx(e.defender), ai = 1 - di;
         const k = e.dmg / 12;
         audio.punch(k, e.punch.body, false);
-        const dir = new THREE.Vector3().subVectors(e.defender.pose.head, e.attacker.pose.head).setY(0).normalize();
-        if (!e.punch.body) {
-          effects.burst(e.point, dir, 4 + Math.round(k * 8), 'sweat', 0.6 + k * 0.6);
-          if (e.defender.cut > 0.3 && e.dmg > 10) effects.burst(e.point, dir, 3 + Math.round(k * 4), 'blood', 0.7);
-        } else effects.burst(e.point, dir, 3, 'sweat', 0.5);
-        director.shake(Math.min(0.06, 0.01 + e.dmg * 0.0025));
+        hitFx(e.point, e.attacker.pose.head, e.defender.pose.head, k, e.defender.cut > 0.3 && e.dmg > 10);
+        director.shake(Math.min(0.07, 0.01 + e.dmg * 0.003));
+        if (e.dmg > 12) impactFx(e.dmg / 40);
         arena.cheer(0.05 + e.dmg * 0.012 + (e.counter ? 0.15 : 0));
         rumbleFor(di, Math.min(1, 0.3 + k * 0.6), 0.6, 90 + e.dmg * 6);
         rumbleFor(ai, 0.1, 0.35, 50);
-        if (e.counter) pop(ai, 'КОНТРУДАР!', 'gold');
-        else if (e.dmg > 16) pop(ai, e.punch.power ? 'СИЛОВОЙ!' : 'ТОЧНО!', 'small');
-        if (e.defender.rocked && !e.knockdown && chance(0.3)) pop(di, 'ПОТРЯСЁН', 'small');
-        if (m.isHuman(di) && e.dmg > 12) { flashEl.style.opacity = Math.min(0.9, e.dmg / 30); setTimeout(() => (flashEl.style.opacity = 0), 120); }
+        if (e.crit) pop(ai, 'КОНТРАТАКА!', 'gold');
+        else if (e.counter) pop(ai, 'ВСТРЕЧНЫЙ!', 'gold');
+        if (m.isHuman(di) && e.dmg > 12) flash(Math.min(0.9, e.dmg / 30));
         break;
       }
-      case 'block':
-        audio.punch(e.dmg / 12, e.punch.body, true);
-        rumbleFor(m.idx(e.defender), 0.1, 0.25, 50);
+      case 'block': audio.punch(e.dmg / 12, e.punch.body, true); rumbleFor(m.idx(e.defender), 0.1, 0.25, 50); break;
+      case 'miss': audio.whiff(e.punch.power ? 1 : 0.4); break;
+      case 'parry':
+        audio.punch(0.8, false, true); audio.clang && audio.clang(0.6);
+        pop(m.idx(e.fighter), 'ПАРИРОВАНИЕ!', 'gold');
+        effects.burst(e.point, new THREE.Vector3(0, 1, 0), 8, 'sweat', 0.8);
+        rumbleFor(m.idx(e.fighter), 0.5, 0.8, 120);
         break;
-      case 'miss':
-        audio.whiff(e.punch.power ? 1 : 0.4);
+      case 'perfectDodge':
+        pop(m.idx(e.fighter), 'ИДЕАЛЬНЫЙ УВОРОТ — БЕЙ!', 'gold');
+        audio.whiff(1.2); m.slow(0.3, 0.45);
+        if (chance(0.3)) audio.say(LINES.perfect[(Math.random() * 2) | 0], { rate: 1.2 });
         break;
-      case 'slip':
-        pop(m.idx(e.fighter), 'УКЛОН', 'small');
+      case 'dodge': if (!e.perfect) audio.whiff(0.5); break;
+      case 'dazed':
+        pop(m.idx(e.fighter), `ОГЛУШЁН ${e.dur.toFixed(1)}с`, 'small');
+        arena.cheer(0.3);
+        break;
+      case 'grab': pop(m.idx(e.fighter), 'ЗАХВАТ', 'small'); audio.punch(0.3, true, true); break;
+      case 'grabBreak': pop(m.idx(e.fighter), 'ВЫРВАЛСЯ', 'small'); break;
+      case 'toss': pop(m.idx(e.fighter), 'БРОСОК!', 'gold'); audio.whiff(1); arena.cheer(0.5); break;
+      case 'throwOut': pop(m.idx(e.fighter), 'ЗА КАНАТЫ!', 'gold'); arena.cheer(1); break;
+      case 'ringOut':
+        centerMsg(`<div class="big red">ВЫЛЕТ С РИНГА!</div>`, 1600);
+        audio.roar(1.2); arena.cheer(1.3);
+        audio.say(LINES.ringOut[(Math.random() * 3) | 0], { interrupt: true });
+        break;
+      case 'ropeBounce': audio.thudRope && audio.thudRope(); break;
+      case 'land': {
+        audio.punch(1.3, true, false);
+        director.shake(e.table ? 0.12 : 0.06);
+        rumbleFor(m.idx(e.fighter), 1, 1, 400);
+        effects.burst(e.fighter.pose.pelvis, new THREE.Vector3(0, 1, 0), 10, 'sweat', 0.5);
+        break;
+      }
+      case 'tableBreak':
+        app.props && app.props.breakTable(e.table);
+        impactFx(1);
+        audio.crash && audio.crash();
+        centerMsg(`<div class="big gold">ЧЕРЕЗ СТОЛ!</div>`, 1800);
+        audio.roar(1.5); arena.cheer(1.5);
+        audio.say(LINES.table[(Math.random() * 3) | 0], { interrupt: true });
+        m.stats[1 - m.idx(e.fighter)].tables++;
+        break;
+      case 'dive': pop(m.idx(e.fighter), 'ПРЫЖОК!', 'gold'); arena.cheer(1); audio.say(LINES.dive[(Math.random() * 2) | 0], { interrupt: true }); break;
+      case 'diveHit':
+        audio.punch(1.6, true, false); director.shake(0.12); centerMsg(`<div class="big gold">В ЯБЛОЧКО!</div>`, 1500); audio.roar(1.4);
+        rumbleFor(m.idx(e.target), 1, 1, 500);
+        break;
+      case 'diveMiss': audio.punch(1.2, true, false); pop(m.idx(e.fighter), 'МИМО…', 'small'); director.shake(0.08); break;
+      case 'pullWeapon': pop(m.idx(e.fighter), `ДОСТАЛ: ${e.item.def.name.toUpperCase()}`, 'gold'); arena.cheer(0.8); audio.roar(0.6); break;
+      case 'pickup': pop(m.idx(e.fighter), `ПОДОБРАЛ: ${e.item.def.name.toUpperCase()}`, 'small'); break;
+      case 'drop': break;
+      case 'whoosh': audio.whiff(e.heavy ? 1.4 : 0.9); break;
+      case 'weaponHit': {
+        const di = m.idx(e.defender), ai = 1 - di;
+        audio.weapon ? audio.weapon(e.weapon, e.raw / 20) : audio.punch(1.4, false, false);
+        hitFx(e.point, e.attacker.pose.chest, e.defender.pose.chest, e.raw / 10, e.raw > 12);
+        director.shake(Math.min(0.14, 0.03 + e.raw * 0.004));
+        impactFx(0.4 + e.raw / 40);
+        arena.cheer(0.4 + e.raw * 0.03);
+        rumbleFor(di, 1, 1, 250); rumbleFor(ai, 0.4, 0.6, 120);
+        if (m.isHuman(di)) flash(0.9);
+        if (e.heavy && e.raw > 22) { audio.say(LINES.weapon[(Math.random() * 3) | 0], { interrupt: true }); pop(ai, 'СОКРУШАЮЩИЙ!', 'gold'); }
+        break;
+      }
+      case 'weaponBlock': audio.weapon ? audio.weapon(e.weapon, 0.4) : audio.punch(0.8, false, true); break;
+      case 'weaponBreak':
+        pop(m.idx(e.fighter), 'ОРУЖИЕ СЛОМАНО!', 'small');
+        app.props && app.props.burstDebris(e.point, 10, 0x8a9099, 0.1, 3);
+        audio.crash && audio.crash(0.6);
         break;
       case 'knockdown':
         audio.roar(1.2); arena.cheer(1.2);
-        centerMsg(`<div class="big red">НОКДАУН!</div>`, 1600);
-        audio.say(e.fighter.def.nick + ' на канвасе!', { interrupt: true });
+        centerMsg(`<div class="big red">НОКДАУН!</div>`, 1400);
         rumbleFor(m.idx(e.fighter), 1, 1, 600);
         director.shake(0.1);
         break;
-      case 'count':
-        centerMsg(`<div class="count">${e.n}</div>`, 900);
-        audio.tick();
-        audio.say(COUNT_WORDS[e.n] || String(e.n), { rate: 1.2, pitch: 0.7 });
-        break;
-      case 'getup':
-        pop(m.idx(e.fighter), 'ПОДНИМАЕТСЯ!', 'gold');
-        arena.cheer(0.6);
-        break;
-      case 'box':
-        centerMsg(`<div class="big">БОКС!</div>`, 900);
-        audio.say('Бокс!', { interrupt: true, rate: 1.2 });
-        break;
-      case 'clinch':
-        pop(m.idx(e.fighter), 'КЛИНЧ', 'small');
-        break;
-      case 'break':
-        audio.say('Брейк!', { rate: 1.3 });
-        break;
-      case 'secondWind':
-        pop(m.idx(e.fighter), 'ВТОРОЕ ДЫХАНИЕ!', 'gold');
-        break;
-      case 'taunt':
-        arena.cheer(0.35);
-        break;
-      case 'feint':
-        break;
-      case 'bell':
-        audio.bell(e.count);
-        break;
-      case 'roundStart':
-        centerMsg(`<div class="big gold">РАУНД ${e.round}</div>`, 2200);
-        audio.say(`Раунд ${e.round}!`, { interrupt: true });
-        document.getElementById('overlay').innerHTML = '';
-        break;
-      case 'roundEnd':
-        centerMsg(`<div class="big">КОНЕЦ РАУНДА ${e.round}</div>`, 2600);
-        arena.cheer(0.4);
-        break;
+      case 'getup': pop(m.idx(e.fighter), 'ВСТАЛ!', 'gold'); arena.cheer(0.5); break;
+      case 'taunt': arena.cheer(0.4); break;
+      case 'bell': audio.bell(e.count); break;
+      case 'fightStart': centerMsg(`<div class="big gold">ДЕРИТЕСЬ!</div>`, 1500); audio.say('Деритесь!', { interrupt: true }); document.getElementById('overlay').innerHTML = ''; break;
       case 'ko':
-        centerMsg(`<div class="big red">НОКАУТ!</div>`, 4000);
-        audio.roar(1.6); arena.cheer(1.5); audio.bell(4);
-        audio.say(`Нокаут! Побеждает ${e.winner.def.name}!`, { interrupt: true });
+        centerMsg(`<div class="big red">НОКАУТ!</div>`, 4500);
+        audio.roar(1.8); arena.cheer(1.6); audio.bell(4);
+        audio.say(`Нокаут! Побеждает ${e.winner.def.nick}!`, { interrupt: true });
         break;
-      case 'tko':
-        centerMsg(`<div class="big red">ТЕХНИЧЕСКИЙ НОКАУТ!</div>`, 4000);
-        audio.roar(1.4); arena.cheer(1.4); audio.bell(4);
-        audio.say(`Рефери останавливает бой! Побеждает ${e.winner.def.name}!`, { interrupt: true });
-        break;
-      case 'decision': {
-        const r = e.result;
-        audio.say(r.winner ? `${r.method}. Победитель — ${r.winner.def.name}!` : 'Ничья!', { interrupt: true });
-        audio.roar(1.2); arena.cheer(1.2);
-        break;
-      }
     }
   }
   m.events.length = 0;
+}
+
+function impactFx(a) { grade.uniforms.impact.value = Math.min(1, grade.uniforms.impact.value + a); }
+function flash(a) { flashEl.style.opacity = a; setTimeout(() => (flashEl.style.opacity = 0), 120); }
+
+// context prompt for a human player
+function promptFor(f, opp) {
+  const W = app.match.world;
+  const dev = app.match.controllers[app.match.idx(f)].device;
+  const act = dev && dev.type === 'kb' ? 'G' : 'L3';
+  const atk = dev && dev.type === 'kb' ? 'J' : '□';
+  if (f.state === 'perched') return `${atk} — ПРЫЖОК на соперника · ${act} — спрыгнуть`;
+  if (f.state === 'grab') return `Направление + ${atk} — БРОСОК`;
+  if (f.state === 'grabbed') return 'Жми кнопки, чтобы вырваться!';
+  if (f.state === 'dazed') return 'Оглушён! Жми кнопки!';
+  if (f.state !== 'idle') return '';
+  if (f.weapon) return `${atk} — удар · △ — мощный удар · ${act} — бросить оружие`;
+  for (const it of W.items) if (!it.held && it.onGround && Math.hypot(it.pos.x - f.pos.x, it.pos.z - f.pos.z) < 0.85) return `${act} — подобрать: ${it.def.name}`;
+  if (opp && !opp.isDown && Math.hypot(opp.pos.x - f.pos.x, opp.pos.z - f.pos.z) < 0.95) return `${act} — ЗАХВАТ`;
+  const z = f.zone;
+  if (z === 'floor') {
+    for (const sp of W.weaponSpots) if (Math.hypot(sp.pos.x - f.pos.x, sp.pos.z - f.pos.z) < 1.0 && !f.weaponOut && f.weaponCD <= 0) return `${act} — достать из-под ринга: ${WEAPONS[f.weaponChoice].name}`;
+    const outside = Math.max(Math.abs(f.pos.x), Math.abs(f.pos.z)) - (3.3);
+    if (outside < 0.6) return `${act} — залезть на ринг`;
+  }
+  if (z === 'apron') return `${act} — пролезть на ринг`;
+  if (z === 'ring') {
+    if (W.nearCorner(f.pos, 0.85) >= 0) return `${act} — залезть на угол`;
+    if (W.ropeDist(f.pos.x, f.pos.z) < 0.5) return `${act} — вылезти с ринга`;
+  }
+  return '';
 }
 
 function hudUpdate() {
@@ -560,148 +693,90 @@ function hudUpdate() {
     if (c[key] === val) return;
     c[key] = val;
     const e = document.getElementById(id);
-    if (e) { if (prop === 'text') e.textContent = val; else e.style[prop] = val; }
+    if (e) { if (prop === 'text') e.textContent = val; else if (prop === 'html') e.innerHTML = val; else e.style[prop] = val; }
   };
-  set('rd', 'text', m.round ? `РАУНД ${m.round} / ${m.totalRounds}` : 'ПРЕДСТАВЛЕНИЕ');
-  set('tm', 'text', fmtClock(m.clock));
+  set('tm', 'text', fmtClock(m.fightTime));
   for (let i = 0; i < 2; i++) {
-    const f = m.fighters[i];
+    const f = m.fighters[i], o = m.fighters[1 - i];
+    set('hp' + i, 'width', `${Math.round(f.hp)}%`);
+    f.ghostHP = f.ghostHP === undefined ? f.hp : Math.max(f.hp, f.ghostHP - 0.25);
+    set('hpg' + i, 'width', `${Math.round(f.ghostHP)}%`);
     set('stv' + i, 'width', `${Math.round(f.stamina)}%`);
     set('stc' + i, 'width', `${Math.round(f.maxStamina)}%`);
-    set('hp' + i, 'width', `${Math.max(0, Math.round(f.headHP))}%`);
-    set('bd' + i, 'width', `${Math.max(0, Math.round(f.bodyHP))}%`);
-    const low = f.stamina < 25;
-    if (c['low' + i] !== low) { c['low' + i] = low; const e = document.getElementById('st' + i); if (e) e.classList.toggle('low', low); }
+    let status = '';
+    if (f.state === 'dazed') status = `<span class="dz">ОГЛУШЁН ${Math.max(0, f.daze).toFixed(1)}с</span>`;
+    else if (f.counterWindow > 0) status = '<span class="cw">КОНТРАТАКА ГОТОВА</span>';
+    if (f.weapon) status += `<span class="wp">${esc(f.weapon.def.name)} ${'▮'.repeat(Math.max(0, f.weapon.hp))}</span>`;
+    set('stat' + i, 'html', status);
+    if (m.isHuman(i) && S.hud === 'full') set('prompt' + i, 'text', promptFor(f, o));
+    else set('prompt' + i, 'text', '');
+    // get-up mini game
+    const g = m.getups[i];
+    const box = document.getElementById('getup' + i);
+    if (g && g.human && !g.quick && g.t > 0.8) {
+      if (!box.firstChild) {
+        box.innerHTML = `<div class="getup ${i === 0 ? 'gl' : 'gr'}">
+          <div class="col"><div class="track"><div class="zone" id="gz${i}0"></div><div class="marker" id="gm${i}0"></div></div>L2</div>
+          <div class="prog"><div style="text-align:center;font-weight:800;font-size:18px">ВСТАВАЙ!</div><div class="b"><i id="gp${i}"></i></div><div style="font-size:12px;opacity:.8;text-align:center">Метки в зелёные зоны<br>(L2 / R2 · Q / E)</div></div>
+          <div class="col"><div class="track"><div class="zone" id="gz${i}1"></div><div class="marker" id="gm${i}1"></div></div>R2</div></div>`;
+      }
+      for (let k = 0; k < 2; k++) {
+        const z = g.zones[k];
+        const zone = document.getElementById(`gz${i}${k}`), mk = document.getElementById(`gm${i}${k}`);
+        zone.style.bottom = `${(z.c - g.width) * 100}%`; zone.style.height = `${g.width * 200}%`;
+        mk.style.bottom = `calc(${(z.v || 0) * 100}% - 3px)`;
+        mk.classList.toggle('in', !!z.in);
+      }
+      document.getElementById('gp' + i).style.width = `${Math.round(g.progress * 100)}%`;
+    } else if (box && box.firstChild) box.innerHTML = '';
   }
-  // knockdown mini-game
-  const ov = document.getElementById('overlay');
-  if (!ov) return;
-  const K = m.kd;
-  if (m.phase === 'knockdown' && K && K.human && !K.success && K.count >= 2 && !K.tko) {
-    if (!document.getElementById('getup')) {
-      ov.innerHTML = `<div class="center" style="justify-content:flex-end"><div class="getup" id="getup">
-        <div class="col"><div class="track"><div class="zone" id="gz0"></div><div class="marker" id="gm0"></div></div>L2</div>
-        <div class="prog"><div style="text-align:center;font-weight:800;font-size:18px">ПОДНИМАЙСЯ!</div><div class="b"><i id="gp"></i></div><div style="font-size:13px;opacity:.8;text-align:center">Держи обе метки в зелёных зонах<br>(L2 / R2 · клавиши Q / E)</div></div>
-        <div class="col"><div class="track"><div class="zone" id="gz1"></div><div class="marker" id="gm1"></div></div>R2</div>
-      </div></div>`;
-    }
-    for (let i = 0; i < 2; i++) {
-      const z = K.zones[i];
-      const zone = document.getElementById('gz' + i), mk = document.getElementById('gm' + i);
-      zone.style.bottom = `${(z.c - K.width) * 100}%`; zone.style.height = `${K.width * 200}%`;
-      mk.style.bottom = `calc(${(z.v || 0) * 100}% - 3px)`;
-      mk.classList.toggle('in', !!z.in);
-    }
-    document.getElementById('gp').style.width = `${Math.round(K.progress * 100)}%`;
-  } else if (document.getElementById('getup')) ov.innerHTML = '';
-
-  // between rounds
-  if (m.phase === 'break' && !document.getElementById('breakp')) showBreak();
-  if (m.phase !== 'break' && document.getElementById('breakp')) ov.innerHTML = '';
-  if (m.phase === 'break') {
-    const t = document.getElementById('breakt');
-    if (t) t.textContent = Math.max(0, Math.ceil(12 - m.phaseT));
-  }
-}
-
-function roundStatsTable(rows, colsA, colsB) {
-  return rows.map((r, i) => `<tr><td>${colsA[i]}</td><td class="k">${r}</td><td>${colsB[i]}</td></tr>`).join('');
 }
 
 function statLines(s) {
-  return [`${s.landed} / ${s.thrown}`, `${s.jabL} / ${s.jabT}`, `${s.powL} / ${s.powT}`, s.head, s.body, s.counters, s.blocked, s.kd];
+  return [`${s.landed} / ${s.thrown}`, Math.round(s.dmg), s.counters, s.weaponHits, s.throws + s.ringouts, s.ringouts, s.dives, s.tables, s.parries, s.kd];
 }
-const STAT_NAMES = ['Попаданий / ударов', 'Джебы', 'Силовые', 'В голову', 'В корпус', 'Контрудары', 'Заблокировано', 'Нокдауны'];
-
-function cornerTip(f, s, o) {
-  const tips = [];
-  if (f.stamina < 40) tips.push('Ты устал — меньше махай впустую, работай джебом и держи дистанцию.');
-  if (s.body < 3) tips.push('Бей по корпусу! Это снижает его выносливость к поздним раундам.');
-  if (o.counters > 3) tips.push('Он ловит тебя на встречных — финти (L3) и не бросай одиночные силовые.');
-  if (s.thrown > 0 && s.landed / s.thrown < 0.25) tips.push('Слишком много промахов. Подойди ближе и бросай комбинации.');
-  if (f.headHP < 45) tips.push('Тебя потрясли. Закрывайся (L2), двигайся, при опасности — клинч (R3).');
-  if (o.rocked || o.headHP < 40) tips.push('Он еле стоит! Дави, бросай силовые (R1) — время для нокаута.');
-  if (!tips.length) tips.push('Всё по плану. Работай джебом, ищи контрудар после его промаха.');
-  return tips[0];
-}
-
-function showBreak() {
-  const m = app.match;
-  const r = m.round - 1;
-  const [a, b] = m.fighters;
-  const sa = m.stats[0][r], sb = m.stats[1][r];
-  const ov = document.getElementById('overlay');
-  const tipA = cornerTip(a, sa, sb), tipB = cornerTip(b, sb, sa);
-  const cards = m.judges.map((j) => { const c = j.cards[r]; return `<div>${esc(j.name)}<b>${c[0]} – ${c[1]}</b></div>`; }).join('');
-  const humanTips = [0, 1].filter((i) => m.isHuman(i));
-  ov.innerHTML = `<div class="center" style="pointer-events:auto"><div class="panel break" id="breakp">
-    <div class="title" style="text-align:center;font-size:34px">ПЕРЕРЫВ · РАУНД ${m.round} ИЗ ${m.totalRounds}</div>
-    <table>
-      <tr><td style="font-size:20px">${esc(a.def.nick)}</td><td class="k"></td><td style="font-size:20px">${esc(b.def.nick)}</td></tr>
-      ${roundStatsTable(STAT_NAMES, statLines(sa), statLines(sb))}
-    </table>
-    <div class="sub" style="margin-top:12px">Судейские записки за раунд</div>
-    <div class="cards">${cards}</div>
-    ${humanTips.map((i) => `<div class="tip"><b>Тренер (${i === 0 ? 'красный' : 'синий'} угол):</b> ${esc(i === 0 ? tipA : tipB)}</div>`).join('')}
-    <div class="sub" style="margin-top:14px">Следующий раунд через <b id="breakt">12</b> · ✕ / Enter — начать сразу</div>
-  </div></div>`;
-}
+const STAT_NAMES = ['Попаданий / ударов', 'Урон', 'Встречные', 'Удары оружием', 'Броски', 'Вылеты с ринга', 'Прыжки с угла', 'Сломано столов', 'Парирования', 'Нокдауны'];
 
 function showResults() {
   const m = app.match;
   const r = m.result;
   app.resultsShown = true;
   uiRoot.innerHTML = '';
-  const tot = [0, 1].map((i) => m.stats[i].reduce((acc, s) => {
-    for (const k of Object.keys(s)) acc[k] = (acc[k] || 0) + s[k];
-    return acc;
-  }, {}));
   const s = el('div', 'screen');
-  const winName = r.winner ? `${r.winner.def.name} «${r.winner.def.nick}»` : 'НИЧЬЯ';
-  const how = r.byKO ? `${r.method} · раунд ${r.round}, ${fmtClock(r.time)}` : r.method;
-  const cards = r.totals ? `<div class="cards">${m.judges.map((j, i) => `<div>${esc(j.name)}<b>${r.totals[i][0]} – ${r.totals[i][1]}</b></div>`).join('')}</div>` : '';
   const p = el('div', 'panel results');
-  p.innerHTML = `<div class="sub">ПОБЕДИТЕЛЬ</div><div class="win">${esc(winName)}</div><div class="how">${esc(how)}${r.detail ? ' · ' + esc(r.detail) : ''}</div>
-    ${cards}
-    <table>
-      <tr><td style="font-size:18px">${esc(m.fighters[0].def.nick)}</td><td class="k">ИТОГИ БОЯ</td><td style="font-size:18px">${esc(m.fighters[1].def.nick)}</td></tr>
-      ${roundStatsTable(STAT_NAMES, statLines(tot[0]), statLines(tot[1]))}
-    </table>`;
+  const rows = STAT_NAMES.map((n, i) => `<tr><td>${statLines(m.stats[0])[i]}</td><td class="k">${n}</td><td>${statLines(m.stats[1])[i]}</td></tr>`).join('');
+  p.innerHTML = `<div class="sub">ПОБЕДИТЕЛЬ</div><div class="win">${esc(r.winner.def.name)} «${esc(r.winner.def.nick)}»</div>
+    <div class="how">${esc(r.method)} · ${fmtClock(r.time)}</div>
+    <table><tr><td style="font-size:18px">${esc(m.fighters[0].def.nick)}</td><td class="k">ИТОГИ</td><td style="font-size:18px">${esc(m.fighters[1].def.nick)}</td></tr>${rows}</table>`;
   s.appendChild(p);
   drawMenu(s, [
-    { label: 'Реванш', onSelect: () => { startFight(app.lastDefs); } },
-    { label: 'Выбрать других бойцов', onSelect: () => { startSelect(); } },
-    { label: 'Главное меню', onSelect: () => { toMenu(); } },
+    { label: 'Реванш', onSelect: () => startFight(app.last) },
+    { label: 'Выбрать других бойцов', onSelect: () => startSelect() },
+    { label: 'Главное меню', onSelect: () => toMenu() },
   ]);
   uiRoot.appendChild(s);
-  menuItems = menuItems; // keep
 }
 
 function toMenu() {
-  app.match = null;
-  setModel(0, null); setModel(1, null); setModel(2, null);
-  app.previewFighters = null;
+  cleanupMatch();
   director.mode = 'orbit';
   show('menu');
 }
 
 function pauseMenu() {
   app.paused = true;
-  const ov = document.getElementById('overlay');
-  if (!ov) return;
-  ov.innerHTML = '';
   const s = el('div', 'screen');
   s.style.background = 'rgba(0,0,0,.55)';
   s.innerHTML = `<div class="title">ПАУЗА</div>`;
+  s.id = 'pausep';
+  uiRoot.appendChild(s);
   drawMenu(s, [
     { label: 'Продолжить', onSelect: () => resume() },
     { label: 'Камера: сменить вид', onSelect: () => toast('Камера: ' + director.cyclePreset()) },
     { label: 'Громкость', value: () => `${Math.round(S.volume * 100)}%`, onLeft: () => { S.volume = clamp(Math.round((S.volume - 0.1) * 10) / 10, 0, 1); audio.setVolume(S.volume); saveSettings(); }, onRight: () => { S.volume = clamp(Math.round((S.volume + 0.1) * 10) / 10, 0, 1); audio.setVolume(S.volume); saveSettings(); } },
-    { label: 'Начать бой заново', onSelect: () => startFight(app.lastDefs) },
+    { label: 'Реванш (начать заново)', onSelect: () => startFight(app.last) },
     { label: 'Выйти в главное меню', onSelect: () => toMenu() },
   ]);
-  s.id = 'pausep';
-  uiRoot.appendChild(s);
 }
 function resume() {
   app.paused = false;
@@ -713,15 +788,16 @@ function resume() {
 // ------------------------------------------------------------------ per-screen input
 function screenInput(dt) {
   const scr = app.screen;
+  if (scr === 'loading' || scr === 'loadingFight') return;
   if (scr === 'splash') {
     const any = input.joinPressed().length || input.keysPressed.size || [...input.pads.values()].some((p) => p.buttons.some((b, i) => b && !p.prev[i]));
     if (any) { audio.init(); show('menu'); }
     return;
   }
   if (scr === 'menu') { navMenu(menuAll(dt)); return; }
-  if (scr === 'settings') { navMenu(menuAll(dt), () => show(app.returnTo || 'menu')); return; }
+  if (scr === 'settings') { navMenu(menuAll(dt), () => show('menu')); return; }
   if (scr === 'controls') { const m = menuAll(dt); if (m.back || m.confirm) show('menu'); return; }
-  if (scr === 'prefight') { navMenu(menuAll(dt), () => startSelect()); return; }
+  if (scr === 'prefight') { navMenu(menuAll(dt), () => { show('select'); app.sel[0].ready = app.sel[1].ready = false; drawSelect(); }); return; }
   if (scr === 'join') { joinInput(dt); return; }
   if (scr === 'select') { selectInput(dt); return; }
   if (scr === 'fight') { fightScreenInput(dt); return; }
@@ -741,25 +817,20 @@ function joinInput(dt) {
       }
     }
     if (m.back) {
-      if (slotIdx >= 0) { app.slots[slotIdx] = app.mode === 'pvp' ? null : (slotIdx === 0 ? null : null); if (app.mode === 'pvc') app.slots = [null, { type: 'cpu' }]; changed = true; }
+      if (slotIdx >= 0) { if (app.mode === 'pvc') app.slots = [null, { type: 'cpu' }]; else app.slots[slotIdx] = null; changed = true; }
       else { show('menu'); return; }
     }
-    if (app.mode === 'pvc' && slotIdx >= 0 && (m.left || m.right)) {
-      app.slots = [app.slots[1], app.slots[0]];
-      changed = true;
-    }
+    if (app.mode === 'pvc' && slotIdx >= 0 && (m.left || m.right)) { app.slots = [app.slots[1], app.slots[0]]; changed = true; }
   }
   if (changed) {
     drawSlots();
-    const full = app.slots.every((s) => s);
     const sub = document.querySelector('.screen .sub');
-    if (sub && full) sub.innerHTML = 'Готово! Нажмите <b>✕ / Enter</b>, чтобы перейти к выбору бойцов';
+    if (sub && app.slots.every((s) => s)) sub.innerHTML = 'Готово! <b>✕ / Enter</b> — к выбору бойцов';
   }
 }
 
 function selectInput(dt) {
   let changed = false;
-  // menu inputs per device, computed once per frame
   const per = new Map();
   for (const d of allDevices()) per.set(d.type === 'kb' ? 'kb' : 'p' + d.index, input.menuInput(d, dt));
   const anyM = { up: false, down: false, left: false, right: false, confirm: false, back: false };
@@ -769,31 +840,25 @@ function selectInput(dt) {
     const ctrl = selectController(i);
     if (!ctrl) continue;
     const key = ctrl === 'any' ? 'any' : ctrl.type === 'kb' ? 'kb' : 'p' + ctrl.index;
-    if (used.has(key)) continue; // one action per device per frame
+    if (used.has(key)) continue;
     const m = ctrl === 'any' ? anyM : per.get(key);
     if (!m) continue;
     const st = app.sel[i];
     if (!st.ready) {
-      if (m.left || m.right) {
-        st.idx = (st.idx + (m.right ? 1 : -1) + ROSTER.length) % ROSTER.length;
-        refreshPreviewFighter(i); changed = true; audio.tick(); used.add(key);
-      }
+      if (m.left || m.right) { st.idx = (st.idx + (m.right ? 1 : -1) + ROSTER.length) % ROSTER.length; refreshPreviewFighter(i); changed = true; audio.tick(); used.add(key); }
+      if (m.up || m.down) { st.w = (st.w + (m.down ? 1 : -1) + WEAPON_LIST.length) % WEAPON_LIST.length; changed = true; audio.tick(); used.add(key); }
       if (m.confirm) { st.ready = true; changed = true; audio.punch(0.6, false, false); used.add(key); }
       if (m.back) {
         used.add(key);
-        // back out: unready the other slot this device controls, or leave the screen
         const other = app.sel[1 - i];
         const otherCtrl = selectController(1 - i);
         if (other.ready && (otherCtrl === ctrl || (ctrl !== 'any' && otherCtrl && otherCtrl !== 'any' && sameDev(otherCtrl, ctrl)) || app.mode === 'cvc')) { other.ready = false; changed = true; }
-        else if (app.mode === 'cvc') { show('menu'); setModel(0, null); setModel(1, null); app.previewFighters = null; return; }
-        else { show('join'); setModel(0, null); setModel(1, null); app.previewFighters = null; return; }
+        else { cleanupMatch(); show(app.mode === 'cvc' ? 'menu' : 'join'); return; }
       }
-    } else if (m.back && app.slots[i].type === 'human') {
-      st.ready = false; changed = true; used.add(key);
-    }
+    } else if (m.back && app.slots[i].type === 'human') { st.ready = false; changed = true; used.add(key); }
   }
   if (changed) drawSelect();
-  if (app.sel[0].ready && app.sel[1].ready) { show('prefight'); }
+  if (app.sel[0].ready && app.sel[1].ready) show('prefight');
 }
 
 function fightScreenInput(dt) {
@@ -803,13 +868,12 @@ function fightScreenInput(dt) {
   const ctrlDevs = devs.length ? devs : allDevices();
   if (app.resultsShown) { navMenu(menuAll(dt)); return; }
   if (app.paused) {
-    let mm = { up: false, down: false, left: false, right: false, confirm: false, back: false, start: false };
+    const mm = { up: false, down: false, left: false, right: false, confirm: false, back: false, start: false };
     for (const d of ctrlDevs) { const x = input.menuInput(d, dt); for (const k in mm) mm[k] = mm[k] || x[k]; if (x.confirm) mm.dev = d; }
     if (mm.start || mm.back) { resume(); return; }
     navMenu(mm);
     return;
   }
-  // global: pause / camera / skip
   for (const d of ctrlDevs) {
     const fi = input.fightInput(d);
     if (fi.pressed.pause) { pauseMenu(); return; }
@@ -817,10 +881,7 @@ function fightScreenInput(dt) {
     if (d.type === 'kb') cam = input.keysPressed.has('Tab');
     else { const p = input.pads.get(d.index); cam = p && (input.btnPressed(p, 8) || input.btnPressed(p, 17)); }
     if (cam) toast('Камера: ' + director.cyclePreset());
-    if (fi.pressed.confirm || (d.type === 'kb' && input.keysPressed.has('Space'))) {
-      if (m.phase === 'intro') m.skipIntro = true;
-      if (m.phase === 'break') m.skipBreak = true;
-    }
+    if ((fi.pressed.confirm || (d.type === 'kb' && input.keysPressed.has('Enter'))) && m.phase === 'intro') m.skipIntro = true;
   }
 }
 
@@ -833,10 +894,7 @@ function buildHumanInputs() {
     res[i] = input.fightInput(c.device);
     trig[i] = input.triggers(c.device);
   }
-  // merge pressed flags so a slow-motion frame (no logic step) doesn't drop them
-  if (app.pending) {
-    for (let i = 0; i < 2; i++) if (res[i] && app.pending[i]) for (const k in app.pending[i]) res[i].pressed[k] = res[i].pressed[k] || app.pending[i][k];
-  }
+  if (app.pending) for (let i = 0; i < 2; i++) if (res[i] && app.pending[i]) for (const k in app.pending[i]) res[i].pressed[k] = res[i].pressed[k] || app.pending[i][k];
   return { res, trig };
 }
 
@@ -845,12 +903,11 @@ let last = performance.now();
 let time = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
   last = now;
   time += dt;
   input.poll();
   screenInput(dt);
-
   const m = app.match;
   if (m && app.screen === 'fight' && !app.paused) {
     const { res, trig } = buildHumanInputs();
@@ -858,56 +915,41 @@ function frame(now) {
     let steps = 0;
     while (app.acc >= STEP && steps < 12) {
       m.update(STEP, res, trig);
-      // pressed edges only on the first step
       for (const r of res) if (r) r.pressed = {};
       app.acc -= STEP; steps++;
     }
-    if (steps === 0) app.pending = res.map((r) => (r ? { ...r.pressed } : null));
-    else app.pending = null;
+    app.pending = steps === 0 ? res.map((r) => (r ? { ...r.pressed } : null)) : null;
     if (app.acc > STEP * 12) app.acc = 0;
     handleEvents();
     if (!app.resultsShown) hudUpdate();
-    if (m.phase === 'result' && !app.resultsShown) {
-      if (!app.resultT) app.resultT = 0;
-      app.resultT += dt;
-      if (app.resultT > 2.5) { app.resultT = 0; showResults(); }
-    }
+    if (m.phase === 'result' && !app.resultsShown) { app.resultT += dt; if (app.resultT > 1.0) showResults(); }
     audio.setCrowd(arena.excite);
-  } else if (app.previewFighters) {
-    updatePreview(dt, time);
-  }
+  } else if (app.preview) updatePreview(dt, time);
 
   // camera
   if (m && app.screen === 'fight') {
     const ctx = { a: m.fighters[0], b: m.fighters[1] };
-    if (m.phase === 'intro') { ctx.mode = 'orbit'; ctx.radius = 5.5; ctx.height = 2.3; }
-    else if (m.phase === 'knockdown' && m.kd) { ctx.mode = 'focus'; ctx.focus = m.kd.fighter; ctx.dist = 2.4; ctx.height = 1.3; }
-    else if ((m.phase === 'stoppage' || m.phase === 'result' || m.phase === 'decision') && m.result && m.result.winner) { ctx.mode = 'winner'; ctx.focus = m.result.winner; }
-    else if (m.phase === 'roundEnd' || m.phase === 'break') ctx.mode = 'corner';
+    if (m.phase === 'intro') { ctx.mode = 'orbit'; ctx.radius = 5.0; ctx.height = 2.1; }
+    else if ((m.phase === 'ko' && m.phaseT > 1.5) || m.phase === 'result') { ctx.mode = 'winner'; ctx.focus = m.result.winner; }
     else ctx.mode = 'fight';
     director.update(dt, ctx);
-    // ref goes to the side opposite the camera
-    if (director.refSideHint) {
-      const a = m.fighters[0], b = m.fighters[1];
-      const ax = new THREE.Vector3().subVectors(b.pos, a.pos).setY(0).normalize();
-      const perp = new THREE.Vector3(-ax.z, 0, ax.x);
-      m.refSide = perp.dot(director.side) > 0 ? -1 : 1;
-    }
-  } else if (app.screen === 'select' || app.screen === 'prefight') {
-    director.update(dt, { mode: 'select' });
-  } else {
-    director.update(dt, { mode: 'orbit' });
-  }
+  } else if (app.screen === 'select' || app.screen === 'prefight') director.update(dt, { mode: 'select' });
+  else director.update(dt, { mode: 'orbit' });
 
-  for (const md of app.models) if (md) md.update(dt);
+  for (const ch of app.chars) if (ch && ch.fighter) updateCharacter(ch, ch.fighter);
+  if (app.props && m) app.props.update(dt, m.fighters);
   arena.update(dt, time);
   effects.update(dt);
-  renderer.render(scene, camera);
+  grade.uniforms.time.value = time;
+  grade.uniforms.impact.value = Math.max(0, grade.uniforms.impact.value - dt * 3);
+  composer.render(dt);
   input.endFrame();
 }
 
-show('splash');
+show('loading');
 requestAnimationFrame(frame);
+preloadAll((p) => { const t = document.getElementById('loadtxt'); if (t) t.textContent = `Загрузка бойцов… ${Math.round(p * 100)}%`; })
+  .then(() => show('splash'))
+  .catch((e) => { uiRoot.innerHTML = `<div class="screen"><div class="title">Ошибка загрузки</div><div class="sub">${esc(e.message || e)}</div></div>`; console.error(e); });
 
-// debug hook for automated checks
 window.__game = { app, S, startFight, startSelect, show, director, input, ROSTER };
