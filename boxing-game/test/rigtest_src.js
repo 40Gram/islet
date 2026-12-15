@@ -40,7 +40,7 @@ const mode = q.get('mode') || 'guard';
     };
     window.sim = (sec, action) => {
       const n = Math.round(sec * 120);
-      for (let k = 0; k < n; k++) step(1 / 120, (i) => { const inp = blankInput(); if (action && k === 0 && action[i]) { const a = action[i]; inp.pressed[a.p] = true; inp.body = !!a.body; inp.upper = !!a.upper; inp.power = !!a.power; } if (action && action.block && action.block[i]) inp.block = true; if (action && action.head) { inp.headX = action.head[i][0]; inp.headY = action.head[i][1]; } return inp; });
+      for (let k = 0; k < n; k++) step(1 / 120, (i) => { const inp = blankInput(); if (action && k === 0 && action[i]) { const a = action[i]; inp.pressed[a.p] = true; inp.body = !!a.body; inp.upper = !!a.upper; inp.power = !!a.power; } if (action && action.block && action.block[i]) inp.block = true; if (action && action.head) { inp.headX = action.head[i][0]; inp.headY = action.head[i][1]; } if (action && action.move) { inp.moveX = action.move[i][0]; inp.moveY = action.move[i][1]; } return inp; });
       if (!q.get('norig')) for (let i = 0; i < chars.length; i++) updateCharacter(chars[i], fighters[i]);
       if (q.get('helper') && !window.helpers) { window.helpers = chars.map(c => { const h = new THREE.SkeletonHelper(c.root); s.add(h); return h; }); }
       r.render(s, cam);

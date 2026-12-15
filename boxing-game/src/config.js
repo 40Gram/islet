@@ -67,14 +67,7 @@ export const ROSTER = [
     signature: 'execution',
     look: { height: 1.9, bulk: 1.15 },
   },
-  {
-    id: 'kai', model: 'thai', name: 'Кай Сомчай', nick: 'Кобра', country: 'TH', weight: 'Полусредний вес', style: 'counter', stance: 'orthodox', age: 27, record: '45-3-0 (30 KO)',
-    bio: 'Чемпион тайского бокса. Ловит на встречных и уходит от ударов, будто их не было.',
-    stats: { power: 78, speed: 94, stamina: 84, chin: 70, defense: 90, footwork: 92 },
-    traits: ['counterMaster', 'quickHands', 'slick'],
-    signature: 'cobra',
-    look: { height: 1.76, bulk: 1.0 },
-  },
+  // «Кобра» (thai scan) is disabled until the model gets a proper rig (fused scan geometry tears)
 ];
 
 export const REFEREE_LOOK = {

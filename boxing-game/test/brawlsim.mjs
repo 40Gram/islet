@@ -3,7 +3,7 @@ import { ROSTER, STEP } from '../src/config.js';
 const W = ['chair', 'hammer', 'bat', 'pipe'];
 const n = +(process.argv[2] || 6);
 for (let k = 0; k < n; k++) {
-  const a = k % 3, b = (k + 1) % 3;
+  const a = k % ROSTER.length, b = (k + 1) % ROSTER.length;
   const m = new BrawlMatch([ROSTER[a], ROSTER[b]], [W[k % 4], W[(k + 2) % 4]], [{ type: 'cpu', difficulty: 'normal' }, { type: 'cpu', difficulty: 'hard' }], { difficulty: 'normal', rounds: 3 });
   m.skipIntro = true;
   let t = 0; const counts = {}; const states = {};

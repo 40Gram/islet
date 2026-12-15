@@ -98,6 +98,37 @@ export function autoRig(root, J) {
   root.updateMatrixWorld(true);
   const p = new V(), ab = new V(), ap = new V(), c = new V();
   const fistR = J.gloveR || 0.0;
+  // Find the air gap between arm and torso per height band (A-pose models): vertices beyond the
+  // gap belong to the arm, the rest to the body. Bands without a gap (shoulder/armpit) blend.
+  const BAND = 0.02;
+  const yLo = J.hip.y - 0.1, yHi = J.shoulder.y - 0.06;
+  const nb = Math.max(1, Math.ceil((yHi - yLo) / BAND));
+  const bandX = [[], []].map(() => Array.from({ length: nb }, () => []));
+  for (const mesh of meshes) {
+    const pa = mesh.geometry.attributes.position;
+    const pp = new V();
+    for (let i = 0; i < pa.count; i += 1) {
+      pp.fromBufferAttribute(pa, i).applyMatrix4(mesh.matrixWorld);
+      if (pp.y < yLo || pp.y >= yHi) continue;
+      const b = Math.floor((pp.y - yLo) / BAND);
+      bandX[pp.x > 0 ? 0 : 1][b].push(Math.abs(pp.x));
+    }
+  }
+  const split = [[], []];
+  for (let sd = 0; sd < 2; sd++) for (let b = 0; b < nb; b++) {
+    const xs = bandX[sd][b].sort((u, v) => u - v);
+    let bestGap = 0, at = null;
+    for (let k = 1; k < xs.length; k++) {
+      const a0 = xs[k - 1], a1 = xs[k];
+      if (a0 < 0.1 || a1 > 0.55) continue;
+      if (a1 - a0 > bestGap) { bestGap = a1 - a0; at = (a0 + a1) / 2; }
+    }
+    split[sd][b] = bestGap > 0.008 ? at : null;
+  }
+  const splitAt = (x, y) => {
+    if (y < yLo || y >= yHi) return null;
+    return split[x > 0 ? 0 : 1][Math.floor((y - yLo) / BAND)];
+  };
   for (const mesh of meshes) {
     const g = mesh.geometry.clone();
     g.applyMatrix4(mesh.matrixWorld);
@@ -140,17 +171,25 @@ export function autoRig(root, J) {
         // near the shoulder arm and torso blend; elsewhere membership is exclusive
         let nearShoulder = false;
         for (const S of [1, -1]) if (p.distanceTo(new V(J.shoulder.x * S, J.shoulder.y, J.shoulder.z)) < 0.12) nearShoulder = true;
-        const armSide = nearShoulder ? bestArm < bestBody * 0.8 : bestArm < bestBody;
-        const bodySide = nearShoulder ? bestBody < bestArm * 0.8 : !armSide;
-        groupOf[i] = armSide ? 1 : nearShoulder ? 2 : 0;
-        const lim = best * 1.6 + 0.012;
+        const sx = splitAt(p.x, p.y);
+        let armSide, bodySide;
+        if (sx !== null) { armSide = Math.abs(p.x) > sx; bodySide = !armSide; }
+        else if (p.y < yLo) { armSide = false; bodySide = true; }
+        else { armSide = nearShoulder ? bestArm < bestBody * 0.8 : bestArm < bestBody * 0.7; bodySide = nearShoulder ? bestBody < bestArm * 0.8 : !armSide && bestBody < bestArm * 1.4; }
+        groupOf[i] = sx !== null ? (armSide ? 1 : 0) : p.y < yLo ? 0 : (armSide ? 3 : 2);
+        const allowed = (s) => {
+          const isArm = s.group === 'arm' || s.group === 'hand';
+          if (armSide && !isArm && s.n.indexOf('clav') !== 0) return false;
+          if (bodySide && isArm) return false;
+          return true;
+        };
+        let bestA = 1e9;
+        for (let k = 0; k < segs.length; k++) if (allowed(segs[k]) && dist[k] < bestA) bestA = dist[k];
+        const lim = bestA * 1.6 + 0.012;
         const acc = new Map();
         for (let k = 0; k < segs.length; k++) {
           const s = segs[k];
-          if (dist[k] > lim) continue;
-          const isArm = s.group === 'arm' || s.group === 'hand';
-          if (armSide && !isArm && s.n.indexOf('clav') !== 0) continue;
-          if (bodySide && isArm) continue;
+          if (dist[k] > lim || !allowed(s)) continue;
           const w = 1 / Math.pow(dist[k] + 0.004, 4);
           acc.set(s.i, (acc.get(s.i) || 0) + w);
         }
@@ -169,8 +208,10 @@ export function autoRig(root, J) {
       for (let t = 0; t < idx.length; t += 3) {
         const a = idx[t], b = idx[t + 1], d = idx[t + 2];
         const ga = groupOf[a], gb = groupOf[b], gd = groupOf[d];
-        const has1 = ga === 1 || gb === 1 || gd === 1, has0 = ga === 0 || gb === 0 || gd === 0;
-        if (!(has1 && has0)) keep.push(a, b, d);
+        const has = (g) => ga === g || gb === g || gd === g;
+        // cut triangles that bridge an arm/glove and the body through the air (fused scan geometry)
+        const bridge = (has(1) && (has(0) || has(2))) || (has(3) && has(0));
+        if (!bridge) keep.push(a, b, d);
       }
       g.setIndex(keep);
     }

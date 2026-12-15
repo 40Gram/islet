@@ -429,34 +429,40 @@ export class Brawler extends Fighter {
     let n;
     if (dir === 'out') n = W.ropeNormal(p.x, p.z);
     else n = W.ropeNormal(p.x, p.z).multiplyScalar(-1); // inward
-    this.trav = { dir, n, p0: p, t: 0 };
+    const T = { dir, n, p0: p, t: 0, seg: 0, pts: [p], dur: [], ys: [RING_Y], kinds: [] };
+    const add = (pt, y, dur, kind) => { T.pts.push(pt); T.ys.push(y); T.dur.push(dur); T.kinds.push(kind); };
+    const edge = () => Math.max(Math.abs(p.x), Math.abs(p.z));
     if (dir === 'out') {
-      // duck through ropes to the apron, then drop to the floor
-      const ap = p.clone().addScaledVector(n, (ROPE - Math.max(Math.abs(p.x), Math.abs(p.z))) + 0.42);
-      const fl = ap.clone().addScaledVector(n, 0.75);
-      this.trav.pts = [p, ap, fl];
-      this.trav.dur = [0.75, 0.45];
-      this.trav.ys = [RING_Y, RING_Y, FLOOR_Y];
+      // walk up to the ropes, duck between the 2nd and 3rd rope, stand on the apron, jump down
+      const atRope = p.clone().addScaledVector(n, (ROPE - edge()) - 0.32);
+      const apron = atRope.clone().addScaledVector(n, 0.78);
+      const floor = apron.clone().addScaledVector(n, 0.8);
+      T.ys[0] = RING_Y;
+      add(atRope, RING_Y, 0.25, 'walk');
+      add(apron, RING_Y, 1.15, 'duck');
+      add(apron.clone(), RING_Y, 0.2, 'pause');
+      add(floor, FLOOR_Y, 0.55, 'drop');
+    } else if (this.zone === 'floor') {
+      // hands on the apron, climb up, then duck through the ropes into the ring
+      T.ys[0] = FLOOR_Y;
+      const atEdge = p.clone().addScaledVector(n, edge() - (APRON + 0.25));
+      const apron = atEdge.clone().addScaledVector(n, APRON - ROPE - 0.15 + 0.25);
+      const inside = apron.clone().addScaledVector(n, 0.85);
+      add(atEdge, FLOOR_Y, 0.25, 'walk');
+      add(apron, RING_Y, 0.95, 'climb');
+      add(apron.clone(), RING_Y, 0.15, 'pause');
+      add(inside, RING_Y, 1.1, 'duck');
     } else {
-      const zone = this.zone;
-      const outward = n.clone().multiplyScalar(-1);
-      if (zone === 'floor') {
-        const edge = Math.max(Math.abs(p.x), Math.abs(p.z));
-        const ap = p.clone().addScaledVector(n, edge - (ROPE + 0.3));
-        const inn = ap.clone().addScaledVector(n, 0.75);
-        this.trav.pts = [p, ap, inn];
-        this.trav.dur = [0.65, 0.75];
-        this.trav.ys = [FLOOR_Y, RING_Y, RING_Y];
-      } else {
-        const inn = p.clone().addScaledVector(n, 0.8);
-        this.trav.pts = [p, inn];
-        this.trav.dur = [0.75];
-        this.trav.ys = [RING_Y, RING_Y];
-      }
-      void outward;
+      T.ys[0] = RING_Y;
+      const inside = p.clone().addScaledVector(n, 0.85);
+      add(inside, RING_Y, 1.1, 'duck');
     }
-    this.trav.seg = 0;
-    this.punch = null; this.buffer = null;
+    // rope crossing point (for the hands)
+    const c = p.clone();
+    if (Math.abs(n.x) > 0) c.x = Math.sign(dir === 'out' ? n.x : -n.x) * ROPE; else c.z = Math.sign(dir === 'out' ? n.z : -n.z) * ROPE;
+    T.ropePt = c;
+    this.trav = T;
+    this.punch = null; this.buffer = null; this.swing = null;
     this.yaw = Math.atan2(n.x, n.z);
     this.setState('traverse');
   }
@@ -468,25 +474,32 @@ export class Brawler extends Fighter {
     const i = T.seg;
     const k = clamp(T.t / T.dur[i], 0, 1);
     const a = T.pts[i], b = T.pts[i + 1];
-    const ks = smooth(k);
+    const kind = T.kinds[i];
+    const ks = kind === 'duck' ? k : smooth(k);
     this.pos.x = lerp(a.x, b.x, ks);
     this.pos.z = lerp(a.z, b.z, ks);
     const y0 = T.ys[i], y1 = T.ys[i + 1];
-    if (y1 < y0) this.pos.y = lerp(y0, y1, k * k);            // drop
-    else if (y1 > y0) this.pos.y = lerp(y0, y1, smooth(k * 1.3)); // climb up
+    if (kind === 'drop') this.pos.y = lerp(y0, y1, k * k) + Math.sin(Math.PI * k) * 0.22; // hop off the apron
+    else if (kind === 'climb') this.pos.y = lerp(y0, y1, smooth(clamp((k - 0.15) / 0.75, 0, 1)));
     else this.pos.y = y0;
-    // pass through the ropes ducking
-    const ropeSeg = (T.dir === 'out' && i === 0) || (T.dir === 'in' && i === T.pts.length - 2);
-    this.lean.d = approach(this.lean.d, ropeSeg ? Math.sin(Math.PI * k) * 1.0 : 0, 12, dt);
-    this.lean.b = approach(this.lean.b, 0, 10, dt);
+    T.kind = kind; T.k = k;
+    // body: deep duck while passing the ropes, crouch when climbing / landing
+    let duck = 0, lift = 0, pitchB = 0;
+    if (kind === 'duck') { const w = Math.sin(Math.PI * Math.min(1, k * 1.1)); duck = 0.95 * w; lift = -0.18 * w; }
+    if (kind === 'climb') { duck = 0.6 * Math.sin(Math.PI * k); lift = -0.15 * Math.sin(Math.PI * k); }
+    if (kind === 'drop') { lift = k > 0.75 ? -0.2 * Math.sin(Math.PI * (k - 0.75) / 0.25) : 0; }
+    this.lean.d = approach(this.lean.d, duck, 14, dt);
+    this.lean.b = approach(this.lean.b, pitchB, 10, dt);
     this.lean.x = approach(this.lean.x, 0, 10, dt);
+    this.poseLift = approach(this.poseLift || 0, lift, 12, dt);
     this.blockAmt = approach(this.blockAmt, 0, 10, dt);
-    this.climbing = (y1 > y0) ? Math.sin(Math.PI * k) : 0;
+    this.climbing = kind === 'climb' ? Math.sin(Math.PI * k) : 0;
     this.walk.set(b.x - a.x, 0, b.z - a.z).multiplyScalar(1 / T.dur[i]);
     if (k >= 1) {
       T.seg++; T.t = 0;
+      if (kind === 'drop') { this.landing = 0.3; this.torsoSpring.impulse(t1.set(2.5, 0, 0)); }
       if (T.seg >= T.pts.length - 1) {
-        this.trav = null; this.climbing = 0;
+        this.trav = null; this.climbing = 0; this.poseLift = 0;
         this.pos.y = this.world.floorAt(this.pos.x, this.pos.z);
         this.walk.set(0, 0, 0);
         this.setState('idle');
@@ -786,6 +799,19 @@ export class Brawler extends Fighter {
     }
     if (this.state === 'grabbed') {
       return new V().copy(this.pose.chest).addScaledVector(fwd, 0.3).addScaledVector(lft, side * 0.12).addScaledVector(UP, 0.05);
+    }
+    if (this.state === 'traverse' && this.trav && this.trav.kind === 'duck') {
+      // one hand lifts the top rope, the other presses the middle rope down
+      const rp = this.trav.ropePt;
+      const g = new V(rp.x, 0, rp.z).addScaledVector(lft, side * 0.22);
+      g.y = isLead ? 1.2 + 0.1 * Math.sin(Math.PI * this.trav.k) : 0.72;
+      return g;
+    }
+    if (this.state === 'traverse' && this.trav && this.trav.kind === 'climb') {
+      const k = this.trav.k;
+      const g = new V().copy(this.pos).addScaledVector(fwd, 0.35).addScaledVector(lft, side * 0.25);
+      g.y = Math.max(this.pos.y + 0.3, 0.05 + 0.25 * k);
+      return g;
     }
     if (this.state === 'climb' || this.state === 'traverse' && this.climbing > 0.05) {
       return new V().copy(this.pose.shoulder[i]).addScaledVector(fwd, 0.4).addScaledVector(UP, 0.15 + 0.1 * Math.sin(time * 8 + side)).addScaledVector(lft, side * 0.1);

@@ -22,6 +22,54 @@ function dz(x, y, d = 0.22) {
   return [x * k, y * k];
 }
 
+function isKnownPad(id, mapping) {
+  const s = (id || '').toLowerCase();
+  return mapping === 'standard' || s.includes('054c') || s.includes('045e') || s.includes('xinput') || s.includes('dualsense') || s.includes('dualshock') || s.includes('wireless controller') || s.includes('xbox');
+}
+
+// Normalize any controller to the W3C "standard" layout used by the game.
+function readPad(gp, st) {
+  const bs = gp.buttons, ax = Array.from(gp.axes);
+  const P = (b) => !!b && (b.pressed || b.value > 0.5);
+  const V = (b) => (b ? b.value : 0);
+  if (gp.mapping === 'standard' || bs.length >= 17 && !/054c/i.test(gp.id)) {
+    const buttons = bs.map(P), values = bs.map(V);
+    for (let i = buttons.length; i < 18; i++) { buttons[i] = false; values[i] = 0; }
+    return { buttons, values, axes: ax };
+  }
+  const id = (gp.id || '').toLowerCase();
+  const buttons = new Array(18).fill(false), values = new Array(18).fill(0);
+  const set = (dst, b) => { buttons[dst] = P(b); values[dst] = V(b); };
+  if (id.includes('054c')) {
+    // Sony DualShock 4 / DualSense in raw DirectInput (HID) mode
+    set(2, bs[0]); set(0, bs[1]); set(1, bs[2]); set(3, bs[3]);
+    set(4, bs[4]); set(5, bs[5]); set(6, bs[6]); set(7, bs[7]);
+    set(8, bs[8]); set(9, bs[9]); set(10, bs[10]); set(11, bs[11]); set(16, bs[12]); set(17, bs[13]);
+    // analog triggers are axes 3/4 (-1..1)
+    if (ax.length > 4) {
+      const l2 = (ax[3] + 1) / 2, r2 = (ax[4] + 1) / 2;
+      if (l2 > values[6]) { values[6] = l2; buttons[6] = l2 > 0.5; }
+      if (r2 > values[7]) { values[7] = r2; buttons[7] = r2 > 0.5; }
+    }
+    const axes = [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax.length > 5 ? ax[5] : 0];
+    // d-pad as hat switch (axis 9)
+    if (ax.length > 9) {
+      const h = ax[9];
+      if (h >= -1.05 && h <= 1.05) {
+        const a = Math.round((h + 1) / (2 / 7)); // 0..7 clockwise from up
+        buttons[12] = a === 7 || a === 0 || a === 1;
+        buttons[15] = a >= 1 && a <= 3;
+        buttons[13] = a >= 3 && a <= 5;
+        buttons[14] = a >= 5 && a <= 7;
+      }
+    } else { for (let i = 14; i < Math.min(18, bs.length); i++) set(i - 2, bs[i]); }
+    return { buttons, values, axes };
+  }
+  // generic: keep order, pad to 18
+  for (let i = 0; i < Math.min(18, bs.length); i++) set(i, bs[i]);
+  return { buttons, values, axes: ax };
+}
+
 export class InputManager {
   constructor() {
     this.keys = new Set();
@@ -41,35 +89,43 @@ export class InputManager {
   }
 
   poll() {
-    const list = navigator.getGamepads ? navigator.getGamepads() : [];
+    let list = [];
+    try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { list = []; }
     const seen = new Set();
     for (const gp of list) {
       if (!gp || !gp.connected) continue;
       seen.add(gp.index);
       let st = this.pads.get(gp.index);
-      if (!st) { st = { prev: [], buttons: [], values: [], axes: [], kind: padKind(gp.id), id: gp.id }; this.pads.set(gp.index, st); }
+      if (!st) {
+        st = { prev: [], buttons: [], values: [], axes: [], kind: padKind(gp.id), id: gp.id, mapping: gp.mapping, rest: null, active: false, known: isKnownPad(gp.id, gp.mapping) };
+        this.pads.set(gp.index, st);
+      }
       st.prev = st.buttons;
-      st.buttons = gp.buttons.map((b) => b.pressed || b.value > 0.5);
-      st.values = gp.buttons.map((b) => b.value);
-      st.axes = Array.from(gp.axes);
+      const raw = readPad(gp, st);
+      st.buttons = raw.buttons; st.values = raw.values; st.axes = raw.axes;
       st.gp = gp;
-      // Some drivers expose the d-pad as a hat axis (axes[9]) instead of buttons 12-15.
-      if (st.buttons.length < 16 && st.axes.length > 9) {
-        const h = st.axes[9];
-        const near = (v) => Math.abs(h - v) < 0.1;
-        st.buttons[12] = near(-1) || near(1) || near(-0.71);
-        st.buttons[13] = near(0.14) || near(-0.14) || near(0.43);
-        st.buttons[14] = near(0.71) || near(1) || near(0.43);
-        st.buttons[15] = near(-0.43) || near(-0.71) || near(0.14);
+      // a device only counts once a real button was pressed on it (filters mice / other HID "joysticks")
+      if (!st.active && st.buttons.some((b, i) => b && !st.prev[i])) st.active = true;
+      // rest calibration: axes that sit far from 0 while untouched are treated as their rest value
+      if (!st.rest) st.rest = st.axes.slice();
+      if (!st.active) {
+        for (let i = 0; i < st.axes.length; i++) st.rest[i] = st.rest[i] * 0.9 + st.axes[i] * 0.1;
+      }
+      for (let i = 0; i < 4 && i < st.axes.length; i++) {
+        const r = Math.abs(st.rest[i]) > 0.3 ? st.rest[i] : 0;
+        st.axes[i] = Math.max(-1, Math.min(1, st.axes[i] - r));
       }
     }
     for (const k of [...this.pads.keys()]) if (!seen.has(k)) this.pads.delete(k);
   }
 
+  // all devices including inactive ones (for the gamepad test screen)
+  allPads() { return [...this.pads.entries()].map(([index, st]) => ({ index, ...st })); }
+
   endFrame() { this.keysPressed.clear(); }
 
   connectedPads() {
-    return [...this.pads.entries()].map(([index, st]) => ({ index, kind: st.kind, id: st.id }));
+    return [...this.pads.entries()].filter(([, st]) => st.active || st.known).map(([index, st]) => ({ index, kind: st.kind, id: st.id }));
   }
 
   btn(pad, i) { return !!(pad && pad.buttons[i]); }
@@ -180,8 +236,8 @@ export class InputManager {
     const key = device.type === 'pad' ? 'p' + device.index : 'kb';
     if (device.type === 'pad') {
       const p = this.pads.get(device.index);
-      if (!p) return out;
-      const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+      if (!p || !(p.active || p.known)) return out;
+      const ax = p.active ? (p.axes[0] || 0) : 0, ay = p.active ? (p.axes[1] || 0) : 0;
       dirs.up = this.btn(p, B.UP) || ay < -0.6;
       dirs.down = this.btn(p, B.DOWN) || ay > 0.6;
       dirs.left = this.btn(p, B.LEFT) || ax < -0.6;
@@ -228,6 +284,7 @@ export class InputManager {
   joinPressed() {
     const res = [];
     for (const [index, p] of this.pads) {
+      if (!(p.active || p.known)) continue;
       if (this.btnPressed(p, B.CROSS) || this.btnPressed(p, B.OPTIONS)) res.push({ type: 'pad', index, kind: p.kind });
     }
     if (this.keysPressed.has('Enter') || this.keysPressed.has('Space')) res.push({ type: 'kb' });

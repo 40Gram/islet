@@ -892,7 +892,7 @@ export class Fighter {
     if (this.state === 'punch' && p && this.handIndex(p.def.hand) === i) {
       const w = p.phase === 'wind' ? smooth(p.t / p.wind) : p.phase === 'ext' ? 1 : 1 - smooth(p.t / p.rec);
       const pp = new V();
-      if (p.def.path === 'hook') pp.copy(lft).multiplyScalar(side * 1).addScaledVector(UP, p.body ? -0.2 : 0.35).addScaledVector(fwd, -0.3);
+      if (p.def.path === 'hook') pp.copy(lft).multiplyScalar(side * 1).addScaledVector(UP, p.body ? -0.35 : 0.0).addScaledVector(fwd, -0.35);
       else if (p.def.path === 'upper') pp.copy(UP).multiplyScalar(-1).addScaledVector(lft, side * 0.2).addScaledVector(fwd, 0.1);
       else pp.copy(UP).multiplyScalar(-1).addScaledVector(lft, side * 0.6);
       pole.lerp(pp, w);

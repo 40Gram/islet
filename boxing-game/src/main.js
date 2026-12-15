@@ -160,6 +160,43 @@ function menuAll(dt) {
 }
 
 // ------------------------------------------------------------------ characters
+// player markers: colored ring on the floor + label above the head
+const markers = [];
+function markerLabel(text, color) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = color; g.beginPath(); g.roundRect(28, 10, 200, 64, 14); g.fill();
+  g.beginPath(); g.moveTo(108, 74); g.lineTo(148, 74); g.lineTo(128, 94); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 44px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, 44);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.scale.set(0.42, 0.16, 1); sp.renderOrder = 20;
+  return sp;
+}
+function clearMarkers() { for (const mk of markers) { scene.remove(mk.ring); scene.remove(mk.label); } markers.length = 0; }
+function makeMarkers(m) {
+  clearMarkers();
+  for (let i = 0; i < 2; i++) {
+    const color = i === 0 ? '#e0283a' : '#2a78ff';
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.renderOrder = 4;
+    const who = m.controllers[i].type === 'cpu' ? 'ИИ' : 'P' + (i + 1);
+    const label = markerLabel(who, color);
+    scene.add(ring); scene.add(label);
+    markers.push({ ring, label, f: m.fighters[i] });
+  }
+}
+function updateMarkers(t) {
+  for (const mk of markers) {
+    const f = mk.f;
+    mk.ring.position.set(f.pos.x, f.pos.y + 0.015, f.pos.z);
+    mk.ring.material.opacity = 0.55 + 0.2 * Math.sin(t * 4);
+    mk.label.position.set(f.pose.head.x, f.pose.head.y + 0.38, f.pose.head.z);
+    mk.label.visible = !f.koed;
+  }
+}
+
 function removeChar(i) {
   const c = app.chars[i];
   if (c) scene.remove(c.root);
@@ -210,7 +247,13 @@ function drawMenu(container, items) {
     const d = el('div', 'item' + (i === app.menuIndex ? ' sel' : ''));
     d.innerHTML = `<span>${esc(it.label)}</span>${it.value !== undefined ? `<span class="val">${esc(it.value())}</span>` : ''}`;
     d.addEventListener('mouseenter', () => { app.menuIndex = i; refreshMenu(); });
-    d.addEventListener('click', () => { audio.init(); app.menuIndex = i; (it.onSelect || it.onRight || (() => {}))(); refreshMenu(); });
+    d.addEventListener('click', (ev) => {
+      audio.init(); app.menuIndex = i;
+      if (it.onSelect) it.onSelect();
+      else if (it.onLeft && ev.clientX < d.getBoundingClientRect().left + d.offsetWidth * 0.55) it.onLeft();
+      else if (it.onRight) it.onRight();
+      refreshMenu();
+    });
     m.appendChild(d);
   });
   container.appendChild(m);
@@ -279,10 +322,15 @@ const render = {
     s.appendChild(el('div', 'hint', pads.length ? `Геймпады: ${pads.map((p) => padLabel(p.kind)).join(', ')}` : 'Подключите DualSense / DualShock и нажмите любую кнопку на нём'));
     uiRoot.appendChild(s);
   },
+  padtest() {
+    const s = el('div', 'screen');
+    s.innerHTML = `<div class="title">ПРОВЕРКА ГЕЙМПАДОВ</div><div class="sub">Нажимай кнопки и двигай стики — подсветка покажет, что видит игра. Esc / ○ — назад</div><div class="panel" id="padlist" style="margin-top:16px;min-width:760px;font-size:15px;line-height:1.6"></div>`;
+    uiRoot.appendChild(s);
+  },
   settings() {
     const s = el('div', 'screen');
     s.innerHTML = `<div class="title">НАСТРОЙКИ</div>`;
-    drawMenu(s, [...settingsItems(), { label: 'Назад', onSelect: () => show('menu') }]);
+    drawMenu(s, [...settingsItems(), { label: 'Проверка геймпадов', onSelect: () => show('padtest') }, { label: 'Назад', onSelect: () => show('menu') }]);
     s.appendChild(el('div', 'hint', '◀ ▶ — изменить · <b>○ / Esc</b> — назад'));
     uiRoot.appendChild(s);
   },
@@ -509,6 +557,7 @@ async function startFight(same) {
   const m = new BrawlMatch(defs, weapons, controllers, { difficulty: S.difficulty, rounds: S.brawlRounds || 3 }, powers);
   const chs = await Promise.all(defs.map((d) => createCharacter(d.model, assetUrl)));
   for (let i = 0; i < 2; i++) { removeChar(i); chs[i].fighter = m.fighters[i]; app.chars[i] = chs[i]; scene.add(chs[i].root); }
+  makeMarkers(m);
   app.match = m;
   app.props = new Props(scene, m.world);
   app.acc = 0; app.paused = false; app.resultsShown = false; app.pending = null; app.resultT = 0;
@@ -928,6 +977,14 @@ function screenInput(dt) {
     return;
   }
   if (scr === 'menu') { navMenu(menuAll(dt)); return; }
+  if (scr === 'padtest') {
+    const NAMES = ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', '↑', '↓', '←', '→', 'PS', 'Touch'];
+    const box = document.getElementById('padlist');
+    const pads = input.allPads();
+    if (box) box.innerHTML = pads.length ? pads.map((p) => `<div style="margin-bottom:10px"><b>#${p.index + 1} ${esc(padLabel(p.kind))}</b> ${p.active ? '<span style="color:#5fff9a">активен</span>' : p.known ? '<span style="color:#ffd84a">нажми любую кнопку</span>' : '<span style="color:#ff8080">неизвестное устройство (игнорируется, пока не нажата кнопка)</span>'}<br><span style="opacity:.7;font-size:12px">${esc(p.id)} · mapping: ${esc(p.mapping || 'нет')}</span><br>${NAMES.map((n, i) => `<span style="display:inline-block;min-width:44px;margin:2px;padding:2px 6px;border-radius:4px;background:${p.buttons[i] ? '#e0b84a' : 'rgba(255,255,255,.08)'};color:${p.buttons[i] ? '#111' : '#ddd'}">${n}</span>`).join('')}<br>Стики: ${(p.axes || []).slice(0, 4).map((a) => a.toFixed(2)).join(' · ')}</div>`).join('') : 'Геймпады не найдены. Подключи DualSense / DualShock по USB или Bluetooth и нажми на нём любую кнопку.';
+    if (input.keysPressed.has('Escape') || input.keysPressed.has('Backspace') || [...input.pads.values()].some((p) => p.buttons[1] && !p.prev[1])) show('settings');
+    return;
+  }
   if (scr === 'settings') { navMenu(menuAll(dt), () => show('menu')); return; }
   if (scr === 'controls') { const m = menuAll(dt); if (m.back || m.confirm) show('menu'); return; }
   if (scr === 'prefight') { navMenu(menuAll(dt), () => { show('select'); app.sel[0].ready = app.sel[1].ready = false; drawSelect(); }); return; }
@@ -1073,6 +1130,7 @@ function frame(now) {
   else director.update(dt, { mode: 'orbit' });
 
   for (const ch of app.chars) if (ch && ch.fighter) updateCharacter(ch, ch.fighter);
+  if (app.match) updateMarkers(time); else if (markers.length) clearMarkers();
   if (app.props && m) app.props.update(dt, m.fighters);
   arena.update(dt, time);
   effects.update(dt);

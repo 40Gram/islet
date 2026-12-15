@@ -25725,6 +25725,38 @@ void main() {
     root.updateMatrixWorld(true);
     const p = new V(), ab = new V(), ap = new V(), c = new V();
     const fistR = J.gloveR || 0;
+    const BAND = 0.02;
+    const yLo = J.hip.y - 0.1, yHi = J.shoulder.y - 0.06;
+    const nb = Math.max(1, Math.ceil((yHi - yLo) / BAND));
+    const bandX = [[], []].map(() => Array.from({ length: nb }, () => []));
+    for (const mesh of meshes) {
+      const pa = mesh.geometry.attributes.position;
+      const pp = new V();
+      for (let i = 0; i < pa.count; i += 1) {
+        pp.fromBufferAttribute(pa, i).applyMatrix4(mesh.matrixWorld);
+        if (pp.y < yLo || pp.y >= yHi) continue;
+        const b = Math.floor((pp.y - yLo) / BAND);
+        bandX[pp.x > 0 ? 0 : 1][b].push(Math.abs(pp.x));
+      }
+    }
+    const split = [[], []];
+    for (let sd = 0; sd < 2; sd++) for (let b = 0; b < nb; b++) {
+      const xs = bandX[sd][b].sort((u, v) => u - v);
+      let bestGap = 0, at = null;
+      for (let k = 1; k < xs.length; k++) {
+        const a0 = xs[k - 1], a1 = xs[k];
+        if (a0 < 0.1 || a1 > 0.55) continue;
+        if (a1 - a0 > bestGap) {
+          bestGap = a1 - a0;
+          at = (a0 + a1) / 2;
+        }
+      }
+      split[sd][b] = bestGap > 8e-3 ? at : null;
+    }
+    const splitAt = (x, y) => {
+      if (y < yLo || y >= yHi) return null;
+      return split[x > 0 ? 0 : 1][Math.floor((y - yLo) / BAND)];
+    };
     for (const mesh of meshes) {
       const g = mesh.geometry.clone();
       g.applyMatrix4(mesh.matrixWorld);
@@ -25771,17 +25803,32 @@ void main() {
           }
           let nearShoulder = false;
           for (const S of [1, -1]) if (p.distanceTo(new V(J.shoulder.x * S, J.shoulder.y, J.shoulder.z)) < 0.12) nearShoulder = true;
-          const armSide = nearShoulder ? bestArm < bestBody * 0.8 : bestArm < bestBody;
-          const bodySide = nearShoulder ? bestBody < bestArm * 0.8 : !armSide;
-          groupOf[i] = armSide ? 1 : nearShoulder ? 2 : 0;
-          const lim = best * 1.6 + 0.012;
+          const sx = splitAt(p.x, p.y);
+          let armSide, bodySide;
+          if (sx !== null) {
+            armSide = Math.abs(p.x) > sx;
+            bodySide = !armSide;
+          } else if (p.y < yLo) {
+            armSide = false;
+            bodySide = true;
+          } else {
+            armSide = nearShoulder ? bestArm < bestBody * 0.8 : bestArm < bestBody * 0.7;
+            bodySide = nearShoulder ? bestBody < bestArm * 0.8 : !armSide && bestBody < bestArm * 1.4;
+          }
+          groupOf[i] = sx !== null ? armSide ? 1 : 0 : p.y < yLo ? 0 : armSide ? 3 : 2;
+          const allowed = (s2) => {
+            const isArm = s2.group === "arm" || s2.group === "hand";
+            if (armSide && !isArm && s2.n.indexOf("clav") !== 0) return false;
+            if (bodySide && isArm) return false;
+            return true;
+          };
+          let bestA = 1e9;
+          for (let k = 0; k < segs.length; k++) if (allowed(segs[k]) && dist[k] < bestA) bestA = dist[k];
+          const lim = bestA * 1.6 + 0.012;
           const acc = /* @__PURE__ */ new Map();
           for (let k = 0; k < segs.length; k++) {
             const s2 = segs[k];
-            if (dist[k] > lim) continue;
-            const isArm = s2.group === "arm" || s2.group === "hand";
-            if (armSide && !isArm && s2.n.indexOf("clav") !== 0) continue;
-            if (bodySide && isArm) continue;
+            if (dist[k] > lim || !allowed(s2)) continue;
             const w = 1 / Math.pow(dist[k] + 4e-3, 4);
             acc.set(s2.i, (acc.get(s2.i) || 0) + w);
           }
@@ -25802,8 +25849,9 @@ void main() {
         for (let t = 0; t < idx.length; t += 3) {
           const a = idx[t], b = idx[t + 1], d = idx[t + 2];
           const ga = groupOf[a], gb = groupOf[b], gd = groupOf[d];
-          const has1 = ga === 1 || gb === 1 || gd === 1, has0 = ga === 0 || gb === 0 || gd === 0;
-          if (!(has1 && has0)) keep.push(a, b, d);
+          const has = (g2) => ga === g2 || gb === g2 || gd === g2;
+          const bridge = has(1) && (has(0) || has(2)) || has(3) && has(0);
+          if (!bridge) keep.push(a, b, d);
         }
         g.setIndex(keep);
       }
@@ -26236,14 +26284,21 @@ void main() {
       J.gloveR = cfg.gloveR * k;
       autoRig(root, J);
     }
+    const skinMats = [];
     root.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
         o.frustumCulled = false;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) {
+        for (let k2 = 0; k2 < mats.length; k2++) {
+          let m = mats[k2];
           if (m.map) m.map.anisotropy = 8;
+          m = m.clone();
+          if (Array.isArray(o.material)) o.material[k2] = m;
+          else o.material = m;
+          const n = (m.name || "").toLowerCase();
+          if (n.includes("skin") || cfg.rig !== "cc") skinMats.push({ m, r: m.roughness ?? 0.6, e: m.envMapIntensity ?? 1 });
         }
       }
     });
@@ -26259,7 +26314,7 @@ void main() {
         gloves.push(g);
       }
     }
-    return { key, root, rig, dims, gloves, cfg };
+    return { key, root, rig, dims, gloves, cfg, skinMats };
   }
   var _y3 = new V3();
   var _z3 = new V3();
@@ -26267,6 +26322,11 @@ void main() {
   var _m = new Matrix4();
   function updateCharacter(ch, fighter) {
     ch.rig.update(fighter);
+    const sw = fighter.sweat || 0;
+    for (const s2 of ch.skinMats) {
+      s2.m.roughness = s2.r * (1 - 0.35 * sw);
+      s2.m.envMapIntensity = s2.e * (1 + 0.6 * sw);
+    }
     for (let i = 0; i < ch.gloves.length; i++) {
       const sd = ch.rig.sides[i];
       const g = ch.gloves[i];
@@ -26307,6 +26367,7 @@ void main() {
       bio: "\u0423\u043B\u0438\u0447\u043D\u044B\u0439 \u0431\u043E\u0435\u0446 \u0441\u0442\u0430\u0440\u043E\u0439 \u0448\u043A\u043E\u043B\u044B. \u041D\u0435 \u0443\u043C\u0435\u0435\u0442 \u0441\u0434\u0430\u0432\u0430\u0442\u044C\u0441\u044F \u0438 \u043B\u044E\u0431\u0438\u0442 \u0440\u0430\u0431\u043E\u0442\u0430\u0442\u044C \u043D\u0430 \u043F\u0443\u0431\u043B\u0438\u043A\u0443.",
       stats: { power: 74, speed: 72, stamina: 90, chin: 88, defense: 62, footwork: 70 },
       traits: ["heart", "showman", "engine"],
+      signature: "choke",
       look: { height: 1.84, bulk: 0.95 }
     },
     {
@@ -26323,6 +26384,7 @@ void main() {
       bio: "\u0422\u0430\u0442\u0443\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u043D\u043E\u043A\u0430\u0443\u0442\u0451\u0440 \u0438\u0437 \u043F\u043E\u0434\u043F\u043E\u043B\u044C\u043D\u044B\u0445 \u0431\u043E\u0451\u0432. \u041E\u0434\u0438\u043D \u0442\u043E\u0447\u043D\u044B\u0439 \u0443\u0434\u0430\u0440 \u2014 \u0438 \u0441\u0432\u0435\u0442 \u0433\u0430\u0441\u043D\u0435\u0442.",
       stats: { power: 95, speed: 60, stamina: 70, chin: 86, defense: 64, footwork: 58 },
       traits: ["heavyHands", "ironChin", "finisher"],
+      signature: "execution",
       look: { height: 1.9, bulk: 1.15 }
     },
     {
@@ -26339,6 +26401,7 @@ void main() {
       bio: "\u0427\u0435\u043C\u043F\u0438\u043E\u043D \u0442\u0430\u0439\u0441\u043A\u043E\u0433\u043E \u0431\u043E\u043A\u0441\u0430. \u041B\u043E\u0432\u0438\u0442 \u043D\u0430 \u0432\u0441\u0442\u0440\u0435\u0447\u043D\u044B\u0445 \u0438 \u0443\u0445\u043E\u0434\u0438\u0442 \u043E\u0442 \u0443\u0434\u0430\u0440\u043E\u0432, \u0431\u0443\u0434\u0442\u043E \u0438\u0445 \u043D\u0435 \u0431\u044B\u043B\u043E.",
       stats: { power: 78, speed: 94, stamina: 84, chin: 70, defense: 90, footwork: 92 },
       traits: ["counterMaster", "quickHands", "slick"],
+      signature: "cobra",
       look: { height: 1.76, bulk: 1 }
     }
   ];
@@ -26362,7 +26425,9 @@ void main() {
       upper: false,
       l2: 0,
       r2: 0,
-      pressed: {}
+      pressed: {},
+      tokens: [],
+      held: {}
     };
   }
   var punchSerial = 1;
@@ -26524,7 +26589,7 @@ void main() {
       if (this.clinchCD > 0) this.clinchCD -= dt;
       if (this.slipBonus > 0) this.slipBonus -= dt;
       if (this.flash > 0) this.flash -= dt;
-      this.sweat = Math.min(1, this.sweat + dt * 4e-3);
+      this.sweat = Math.min(1, this.sweat + dt * 8e-3);
       if (this.lastHitT > 0.7) this.stun = Math.max(0, this.stun - dt * (9 + 6 * this.s.chin));
       const thr = this.stunThreshold;
       this.rocked = this.stun > thr * 0.55 && !this.isDown;
@@ -26626,7 +26691,8 @@ void main() {
         if (this.stateT > 0.26) this.setState("idle");
       }
       const punchBtn = P.jab ? "A" : P.cross ? "B" : P.lhook ? "C" : P.rhook ? "D" : null;
-      if (punchBtn) {
+      if (P.uppercut) this.buffer = { id: "rupper", body: !!inp.body, power: !!inp.power, age: 0 };
+      else if (punchBtn) {
         let id;
         if (inp.upper) id = punchBtn === "A" || punchBtn === "C" ? "lupper" : "rupper";
         else id = { A: "jab", B: "cross", C: "lhook", D: "rhook" }[punchBtn];
@@ -27426,6 +27492,10 @@ void main() {
           if (action && action.head) {
             inp.headX = action.head[i][0];
             inp.headY = action.head[i][1];
+          }
+          if (action && action.move) {
+            inp.moveX = action.move[i][0];
+            inp.moveY = action.move[i][1];
           }
           return inp;
         });
