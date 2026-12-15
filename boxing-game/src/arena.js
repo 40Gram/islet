@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RING_HALF, GAME_TITLE } from './config.js';
 import { ARENA } from './world.js';
 import { rand } from './mathutil.js';
+import { fabricMaps, paintWear, canvasRoughness, ropeMaps, leatherMaps, brushedRoughness, concreteMaps, paddedNormal, apronMap } from './textures.js';
 
 function canvasTex(w, h, draw, repeat = null) {
   const c = document.createElement('canvas');
@@ -60,6 +61,7 @@ function matTexture() {
     ctx.font = 'bold 70px Arial, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('FIGHT NIGHT', w / 2, 260);
     ctx.save(); ctx.translate(w / 2, h - 260); ctx.rotate(Math.PI); ctx.fillText('FIGHT NIGHT', 0, 0); ctx.restore();
+    paintWear(ctx, w, h);
     // scuffs
     for (let i = 0; i < 90; i++) {
       ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`;
@@ -135,14 +137,15 @@ export class Arena {
     const H = RING_HALF;
     const ap = H + 0.55;  // apron edge
     // canvas
-    const mat = new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.88 });
+    const fab = fabricMaps([18, 18]);
+    const mat = new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 1.0, roughnessMap: canvasRoughness(), normalMap: fab.normal, normalScale: new THREE.Vector2(0.55, 0.55) });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(ap * 2, ap * 2), mat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     G.add(floor);
     // platform with skirts
-    const skirtTex = apronTexture('TITLE SHOT');
-    const skirtMat = new THREE.MeshStandardMaterial({ map: skirtTex, roughness: 0.75 });
+    const skirtTex = apronMap('TITLE SHOT');
+    const skirtMat = new THREE.MeshStandardMaterial({ map: skirtTex, roughness: 0.82, normalMap: fab.normal, normalScale: new THREE.Vector2(0.3, 0.3) });
     for (let i = 0; i < 4; i++) {
       const sk = new THREE.Mesh(new THREE.PlaneGeometry(ap * 2, 1.0), skirtMat);
       const a = (i * Math.PI) / 2;
@@ -160,7 +163,8 @@ export class Arena {
       G.add(t);
     }
     // posts
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.85, roughness: 0.3 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.9, roughness: 1.0, roughnessMap: brushedRoughness() });
+    const leather = {};
     const P = H + 0.18;
     const corners = [[-P, -P, 0xc41e2a], [P, P, 0x1b5fd6], [P, -P, 0xf2f2f2], [-P, P, 0xf2f2f2]];
     for (const [x, z, col] of corners) {
@@ -168,7 +172,8 @@ export class Arena {
       post.position.set(x, 0.7, z);
       post.castShadow = true;
       G.add(post);
-      const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 1.05, 6, 14), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.4, clearcoat: 0.6 }));
+      if (!leather[col]) { const lm = leatherMaps(col); leather[col] = new THREE.MeshPhysicalMaterial({ map: lm.map, normalMap: lm.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.5 }); }
+      const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 1.05, 8, 20), leather[col]);
       // pad sits on the inner side of the post
       const inward = new THREE.Vector3(-Math.sign(x), 0, -Math.sign(z)).normalize();
       pad.position.set(x + inward.x * 0.07, 0.92, z + inward.z * 0.07);
@@ -177,7 +182,7 @@ export class Arena {
     }
     // ropes
     const heights = [0.46, 0.79, 1.12, 1.44];
-    const ropeCols = [0xd22630, 0xf2f2f2, 0x1b5fd6, 0xf2f2f2];
+    const ropeCols = [0xc2222c, 0xcfcfcf, 0x1b5fd6, 0xcfcfcf];
     const R = H + 0.1;
     this.ropes = [];
     for (let side = 0; side < 4; side++) {
@@ -197,10 +202,20 @@ export class Arena {
         }
         const curve = new THREE.CatmullRomCurve3(pts);
         const geo = new THREE.TubeGeometry(curve, 40, 0.028, 10, false);
-        const rope = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: ropeCols[k], roughness: 0.35, clearcoat: 0.7 }));
+        if (!this.ropeMats) this.ropeMats = {};
+        if (!this.ropeMats[ropeCols[k]]) { const rm = ropeMaps(ropeCols[k]); this.ropeMats[ropeCols[k]] = new THREE.MeshPhysicalMaterial({ map: rm.map, normalMap: rm.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5 }); }
+        const rope = new THREE.Mesh(geo, this.ropeMats[ropeCols[k]]);
         rope.castShadow = true;
         G.add(rope);
         this.ropes.push(rope);
+        // tape wraps near the posts
+        if (!this.tapeMat) this.tapeMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.75 });
+        for (const t of [0.035, 0.965]) {
+          const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.16, 12), this.tapeMat);
+          sleeve.position.copy(curve.getPoint(t));
+          sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(t));
+          G.add(sleeve);
+        }
       }
       // vertical spacer straps
       for (const t of [0.33, 0.66]) {
@@ -218,7 +233,8 @@ export class Arena {
   buildRingside() {
     const G = this.group;
     // arena floor
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.95 }));
+    const cm = concreteMaps();
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ map: cm.map, normalMap: cm.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0, roughnessMap: cm.roughness }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -1.0;
     floor.receiveShadow = true;
@@ -231,7 +247,7 @@ export class Arena {
       ctx.fillStyle = '#e0b84a'; ctx.fillText('NO RULES  ★  TITLE SHOT  ★  NO MERCY', w / 2, h / 2 + 6);
     });
     barTex.wrapS = THREE.RepeatWrapping; barTex.repeat.set(3, 1);
-    const barMat = new THREE.MeshStandardMaterial({ map: barTex, roughness: 0.7 });
+    const barMat = new THREE.MeshStandardMaterial({ map: barTex, roughness: 0.55, normalMap: paddedNormal([3, 1]), normalScale: new THREE.Vector2(1.2, 1.2) });
     for (let i = 0; i < 4; i++) {
       const a2 = (i * Math.PI) / 2;
       const wall = new THREE.Mesh(new THREE.BoxGeometry(ARENA * 2 + 0.3, 1.1, 0.15), barMat);

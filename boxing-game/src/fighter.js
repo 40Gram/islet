@@ -274,9 +274,13 @@ export class Fighter {
       const w = p.phase === 'wind' ? smooth(p.t / p.wind) * 0.35 : p.phase === 'ext' ? 0.35 + 0.65 * smooth(p.t / p.ext) : 1 - smooth(p.t / p.rec);
       twTarget += this.leadSign * p.def.twist * 0.6 * w * (p.power ? 1.15 : 1);
       if (p.phase === 'wind' && p.power) twTarget -= this.leadSign * p.def.twist * 0.15 * smooth(p.t / p.wind);
+      // small anticipation before every punch
+      if (p.phase === 'wind') twTarget -= this.leadSign * p.def.twist * 0.1 * Math.sin(Math.PI * Math.min(1, p.t / p.wind));
     }
     if (this.state === 'feint') twTarget += this.leadSign * -0.15 * Math.sin(Math.PI * clamp(this.stateT / 0.26, 0, 1));
     this.twist = approach(this.twist, twTarget, 32, dt);
+    // the hips start the rotation, the shoulders follow
+    this.twistHip = approach(this.twistHip ?? this.twist, twTarget, 50, dt);
 
     // --- movement
     let mx = clamp(inp.moveX, -1, 1), my = clamp(inp.moveY, -1, 1);
@@ -493,6 +497,8 @@ export class Fighter {
     }
     this.stun += stunAdd;
     ev.stunAdd = stunAdd;
+    // stagger step away from the shot
+    this.walk.addScaledVector(dir, 0.5 + dmg * 0.06).addScaledVector(this.left(t3), (Math.random() - 0.5) * 0.4);
     this.pos.addScaledVector(dir, 0.02 + dmg * 0.0035);
     // being hit interrupts a punch in wind-up (or any punch, if the shot is heavy)
     const interrupt = this.state !== 'punch' || !this.punch || dmg > 9 || (this.punch.phase === 'wind' && dmg > 4);
@@ -620,6 +626,8 @@ export class Fighter {
     let pitch = this.lean.d * 0.5 + this.lean.b * 0.38; // lean.b in [-1,0] -> lean back
     let roll = -this.lean.x * 0.42;
     let lateralShift = this.lean.x * 0.07;
+    // weight shift: slow sway when standing, side-to-side transfer with every step when moving
+    lateralShift += Math.sin(time * 1.3 + this.seed) * 0.016 * (1 - moving) + Math.sin(time * 7.5 + this.seed) * 0.022 * moving;
     let backShift = this.lean.b * 0.07 + this.lean.d * 0.04;
     let twist = this.twist;
     let headPitchExtra = -pitch * 0.55;
@@ -683,7 +691,8 @@ export class Fighter {
     P.pelvis.copy(this.pos).setY(pelvisY + gy + (this.poseLift || 0))
       .addScaledVector(lft, lateralShift)
       .addScaledVector(fwd, backShift);
-    composeYRZX(P.qPelvis, qRoot, twist * 0.45, roll * 0.3, pitch * 0.25);
+    const hipTw = this.fall > 0 || this.twistHip === undefined ? twist : lerp(twist, this.twistHip, 0.6);
+    composeYRZX(P.qPelvis, qRoot, hipTw * 0.5, roll * 0.3, pitch * 0.25);
     composeYRZX(P.qChest, qRoot, twist, roll, pitch);
 
     // chest center, using midway orientation for the spine

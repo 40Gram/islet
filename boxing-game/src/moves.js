@@ -125,7 +125,7 @@ B.trySecret = function (id, inp, opp, ctx) {
       const n = W.ropeNormal(this.pos.x, this.pos.z);
       this.yaw = Math.atan2(-n.x, -n.z);
       this.punch = null; this.buffer = null;
-      this.setState('pull'); this.pullItem = null; this.pullT = 1.35;
+      this.setState('pull'); this.pullItem = null; this.pullT = 1.45; this.pullN = n.clone();
       ctx && ctx.emit({ type: 'pullStart', fighter: this });
       ok = true; break;
     }

@@ -61,6 +61,7 @@ export class Brawler extends Fighter {
     if (this.weaponCD > 0) this.weaponCD -= dt;
     if (this.getupInv > 0) this.getupInv -= dt;
     if (this.landing > 0) this.landing -= dt;
+    if (!['swing', 'pull', 'traverse', 'dodge', 'special', 'kick'].includes(this.state)) this.poseLift = approach(this.poseLift || 0, 0, 10, dt);
     // parry: a fresh block press opens a short window
     const blockEdge = inp.block && !this.prevBlock;
     this.prevBlock = inp.block;
@@ -576,21 +577,41 @@ export class Brawler extends Fighter {
   updatePull(dt, ctx) {
     this.stateT += dt;
     const k = this.stateT / this.pullT;
-    // squat down, reach under the apron, come back up with the weapon
-    this.poseLift = -0.42 * smooth(Math.min(1, k / 0.3)) * (1 - smooth((k - 0.72) / 0.28)) * (this.pullItem ? 0.6 : 1);
-    this.lean.d = approach(this.lean.d, k < 0.75 ? 0.9 : 0.2, 8, dt);
+    if (this.pullItem) {
+      // quick pickup from the floor
+      this.poseLift = -0.3 * Math.sin(Math.PI * Math.min(1, k));
+      this.lean.d = approach(this.lean.d, 0.7 * Math.sin(Math.PI * Math.min(1, k)), 10, dt);
+    } else {
+      // kneel by the apron, reach under the skirt, drag the weapon out, stand up raising it
+      const kneel = smooth(k / 0.2) * (1 - smooth((k - 0.72) / 0.22));
+      this.poseLift = -0.48 * kneel;
+      this.lean.d = approach(this.lean.d, k < 0.7 ? 0.75 : 0.0, 9, dt);
+      this.lean.b = approach(this.lean.b, k > 0.78 ? -0.25 : 0, 8, dt);
+      this.twist = approach(this.twist, k > 0.3 && k < 0.7 ? -this.leadSign * 0.5 : 0, 8, dt);
+      if (k >= 0.55 && !this.weapon) {
+        const it = ctx && ctx.spawnWeapon ? ctx.spawnWeapon(this, this.weaponChoice) : null;
+        if (it) { it.held = this; it.onGround = false; this.weapon = it; this.weaponOut = true; it.owner = this; ctx.emit({ type: 'pullWeapon', fighter: this, item: it }); }
+      }
+    }
     this.blockAmt = approach(this.blockAmt, 0, 10, dt);
     if (this.stateT >= this.pullT) {
       if (this.pullItem) {
         const it = this.pullItem;
         if (!it.held && it.onGround) { it.held = this; it.onGround = false; this.weapon = it; ctx && ctx.emit({ type: 'pickup', fighter: this, item: it }); }
-      } else {
-        const it = ctx && ctx.spawnWeapon ? ctx.spawnWeapon(this, this.weaponChoice) : null;
-        if (it) { it.held = this; it.onGround = false; this.weapon = it; this.weaponOut = true; it.owner = this; ctx.emit({ type: 'pullWeapon', fighter: this, item: it }); }
       }
       this.pullItem = null;
+      this.poseLift = 0;
       this.setState('idle');
     }
+  }
+
+  // point under the apron skirt in front of the fighter (world)
+  apronPoint(depth, y) {
+    const n = this.pullN || this.world.ropeNormal(this.pos.x, this.pos.z);
+    const p = this.pos.clone();
+    if (Math.abs(n.x) > 0.5) p.x = n.x * (APRON - depth); else p.z = n.z * (APRON - depth);
+    p.y = y;
+    return p;
   }
 
   dropWeapon(ctx) {
@@ -636,9 +657,14 @@ export class Brawler extends Fighter {
     this.updateFacing(dt * 0.5, opp);
     // body follows the swing
     const k = s.phase === 'wind' ? smooth(s.t / s.wind) : s.phase === 'strike' ? 1 : 1 - smooth(s.t / s.rec);
-    this.twist = approach(this.twist, (s.phase === 'wind' ? 0.7 : -0.6) * k * (s.heavy ? 0.4 : 1) * this.leadSign, 14, dt);
-    this.lean.d = approach(this.lean.d, s.heavy && s.phase !== 'wind' ? 0.45 * k : 0, 14, dt);
-    this.lean.b = approach(this.lean.b, s.heavy && s.phase === 'wind' ? -0.4 * k : 0, 14, dt);
+    // weight shift: load the rear side in the wind-up, unwind through the strike, follow through
+    const tw = s.phase === 'wind' ? 0.75 * k : s.phase === 'strike' ? lerp(0.75, -0.7, s.t / s.strike) : -0.7 * k;
+    this.twist = approach(this.twist, tw * (s.heavy ? 0.45 : 1) * this.leadSign, 18, dt);
+    this.lean.d = approach(this.lean.d, s.heavy && s.phase !== 'wind' ? 0.5 * k : 0.1 * k, 14, dt);
+    this.lean.b = approach(this.lean.b, s.heavy && s.phase === 'wind' ? -0.45 * k : 0, 14, dt);
+    this.lean.x = approach(this.lean.x, !s.heavy ? (s.phase === 'wind' ? -0.25 : 0.25) * k * this.leadSign : 0, 10, dt);
+    this.poseLift = approach(this.poseLift || 0, s.heavy && s.phase !== 'wind' ? -0.17 * k : -0.04 * k, 12, dt);
+    if (s.phase === 'rec' && s.t + dt >= s.rec) this.poseLift = 0;
     this.blockAmt = 0;
   }
 
@@ -649,21 +675,39 @@ export class Brawler extends Fighter {
     const base = P.chest;
     const toW = (x, y, z) => new V().copy(base).addScaledVector(lft, x * ls).addScaledVector(UP, y).addScaledVector(fwd, z);
     const dirW = (x, y, z) => new V().addScaledVector(lft, x * ls).addScaledVector(UP, y).addScaledVector(fwd, z).normalize();
-    let grip = toW(-0.12, -0.28, 0.32), dir = dirW(0.35, 0.8, 0.35);
-    if (this.state === 'pull') { grip = toW(-0.1, -0.5, 0.45); dir = dirW(0, -0.2, 1); }
+    // carry: held across the body, head of the weapon over the rear shoulder (never through the head)
+    let grip = toW(-0.06, -0.3, 0.3), dir = dirW(-0.5, 0.78, 0.18);
+    if (this.state === 'pull' && !this.pullItem) {
+      const k = this.stateT / this.pullT;
+      const under = this.apronPoint(0.25, this.world.floorAt(this.pos.x, this.pos.z) + 0.2);
+      const side = toW(-0.32, -0.55, 0.15);
+      const over = toW(-0.1, 0.42, 0.12);
+      if (k < 0.75) { const u = smooth((k - 0.55) / 0.2); grip = under.clone().lerp(side, u); dir = fwd.clone().multiplyScalar(-1).lerp(dirW(-0.3, -0.2, -1), u).normalize(); dir.y -= 0.2; dir.normalize(); }
+      else { const u = smooth((k - 0.75) / 0.25); grip = side.clone().lerp(over, u); dir = dirW(-0.3, -0.2, -1).lerp(dirW(-0.2, 1, 0.1), u).normalize(); }
+      return { grip, dir };
+    }
     const s = this.swing;
     if (this.state === 'swing' && s) {
-      let g0, d0, g1, d1;
-      if (s.heavy) { g0 = toW(-0.05, 0.42, -0.08); d0 = dirW(0, 0.55, -0.85); g1 = toW(0, -0.22, 0.5); d1 = dirW(0, -0.25, 1); }
-      else { g0 = toW(-0.38, 0.05, 0.02); d0 = dirW(-0.8, 0.35, -0.45); g1 = toW(0.28, -0.02, 0.42); d1 = dirW(0.8, 0.1, 0.6); }
-      const idle = [grip, dir];
-      let a, b, k;
-      if (s.phase === 'wind') { a = idle; b = [g0, d0]; k = smooth(s.t / s.wind); }
-      else if (s.phase === 'strike') { a = [g0, d0]; b = [g1, d1]; k = s.t / s.strike; }
-      else { a = [g1, d1]; b = idle; k = smooth(s.t / s.rec); }
-      grip = a[0].clone().lerp(b[0], k);
-      dir = a[1].clone().lerp(b[1], k).normalize();
-      if (s.phase === 'strike' && !s.heavy) grip.addScaledVector(fwd, Math.sin(Math.PI * k) * 0.15);
+      // u: 0 carry -> -1 wound up -> +1 follow-through -> 0 carry
+      let u, carryW;
+      if (s.phase === 'wind') { u = -smooth(s.t / s.wind); carryW = 1 - smooth(s.t / s.wind); }
+      else if (s.phase === 'strike') { const q = s.t / s.strike; u = -1 + 2 * (q * q * (3 - 2 * q)); carryW = 0; }
+      else { const q = smooth(s.t / s.rec); u = 1 - q; carryW = q; }
+      let g, d;
+      if (s.heavy) {
+        // vertical overhead smash, hands start behind the head on the rear side
+        const phi = THREE.MathUtils.degToRad(u < 0 ? lerp(70, 155, -u) : lerp(70, -30, u));
+        d = new V().addScaledVector(fwd, Math.cos(phi)).addScaledVector(UP, Math.sin(phi)).addScaledVector(lft, -ls * 0.12).normalize();
+        g = toW(-0.16, 0.1 + 0.32 * Math.max(0, Math.sin(phi)), 0.18 + 0.25 * Math.max(0, Math.cos(phi)));
+      } else {
+        // horizontal swing from the rear side around the front to the lead side
+        const th = THREE.MathUtils.degToRad(u < 0 ? lerp(0, -115, -u) : lerp(0, 80, u));
+        const dh = new V().addScaledVector(fwd, Math.cos(th)).addScaledVector(lft, ls * Math.sin(th));
+        d = dh.clone().addScaledVector(UP, 0.22).normalize();
+        g = new V().copy(base).addScaledVector(UP, -0.14).addScaledVector(dh, 0.3).addScaledVector(lft, -ls * 0.05);
+      }
+      grip = g.lerp(grip, carryW);
+      dir = d.lerp(dir, carryW).normalize();
     }
     return { grip, dir };
   }
@@ -775,11 +819,19 @@ export class Brawler extends Fighter {
     if (this.state === 'pull' && !this.weapon) {
       const k = this.stateT / this.pullT;
       if (!this.pullItem && !isLead) {
-        // rear hand digs deep under the ring apron
-        const dig = Math.sin(k * 14) * 0.04;
-        return new V().copy(this.pos).addScaledVector(fwd, 0.62 + dig).addScaledVector(lft, side * 0.12).setY(this.pos.y + 0.28 + 0.1 * smooth((k - 0.65) / 0.3));
+        // rear hand lifts the skirt and digs under the apron
+        const reach = smooth((k - 0.12) / 0.25);
+        const dig = Math.sin(k * 18) * 0.05 * reach;
+        const start = new V().copy(this.pose.shoulder[i]).addScaledVector(UP, -0.35).addScaledVector(fwd, 0.2);
+        const under = this.apronPoint(0.25 + dig, this.pos.y + 0.2).addScaledVector(lft, side * 0.12);
+        return start.lerp(under, reach);
       }
-      if (!this.pullItem && isLead) return new V().copy(this.pos).addScaledVector(fwd, 0.5).addScaledVector(lft, side * 0.25).setY(this.pos.y + 0.95);
+      if (!this.pullItem && isLead) {
+        // lead hand braces on the apron edge
+        const edge = this.apronPoint(-0.02, 0.02).addScaledVector(lft, side * 0.28);
+        const start = new V().copy(this.pose.shoulder[i]).addScaledVector(UP, -0.3).addScaledVector(fwd, 0.25);
+        return start.lerp(edge, smooth((k - 0.05) / 0.2));
+      }
       return new V().copy(this.pose.chest).addScaledVector(fwd, 0.5).addScaledVector(lft, side * 0.18).addScaledVector(UP, -0.55);
     }
     if (this.state === 'special' && this.sp) {
