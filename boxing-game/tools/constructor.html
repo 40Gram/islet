@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конструктор TITLE SHOT</title>
+<meta name="claude:search" content="Конструктор-шаблон для файтинга про бокс без правил: по вкладкам задаются бойцы, удары, комбинации кнопок геймпада, оружие, суперспособности, управление, меню и арена. Тёмный интерфейс в стиле ринга с красными и золотыми акцентами. Готовый шаблон копируется кнопкой и отправляется разработчику, похоже на редактор персонажей и мувсетов из файтингов.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0e13;--panel:#151821;--panel2:#1c2030;--line:#2a2f42;--ink:#eef0f6;--dim:#9aa0b4;--red:#d22630;--gold:#e0b84a;--blue:#2a78ff}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f1ec;--panel:#fff;--panel2:#f7f5f0;--line:#ddd8cc;--ink:#15161a;--dim:#5d6070}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:linear-gradient(135deg,#1a0508 0%,#2a070c 45%,#0c0e13 100%);border-bottom:3px solid var(--red);padding:22px 16px 0}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,5vw,50px)/1.05 Oswald,Impact,sans-serif;margin:0;color:#fff;letter-spacing:.5px}
+h1 b{color:var(--gold);font-weight:700}
+.lead{color:#d9dbe6;margin:8px 0 16px;max-width:70ch}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button.main{background:var(--gold);color:#16120a;border-color:var(--gold)}
+button.red{background:var(--red);color:#fff;border-color:var(--red)}
+button.ghost{background:transparent}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:18px}
+nav button{border-radius:8px 8px 0 0;border-bottom:0;background:rgba(255,255,255,.06);color:#d9dbe6;white-space:nowrap;flex:none}
+nav button[aria-selected=true]{background:var(--bg);color:var(--gold);border-color:var(--red)}
+main{padding:20px 16px 60px}
+.sec-h{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+h2{font:700 30px/1.1 Oswald,Impact,sans-serif;margin:0}
+.hint{color:var(--dim);font-size:14px;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.card.open{border-color:var(--gold)}
+.ch{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.ch b{font:700 20px/1.15 Oswald,sans-serif}
+.tag{font-size:13px;color:var(--dim)}
+.f{display:grid;gap:4px}
+.f label{font-size:13px;color:var(--dim);font-weight:600}
+input,select,textarea{font:16px Inter,sans-serif;width:100%;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}
+textarea{min-height:80px;resize:vertical}
+input[type=range]{padding:0;accent-color:var(--red)}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.rng{display:grid;grid-template-columns:minmax(0,1fr) 3.2em;gap:8px;align-items:center}
+.rng output{font-weight:700;text-align:end;color:var(--gold)}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}
+.seq{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:44px;padding:6px;border:1px dashed var(--line);border-radius:8px}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 8px;border-radius:17px;background:#2b2f40;color:#fff;font-weight:700;font-size:15px}
+.k.h{background:var(--red)}
+.k.arrow{background:#3a3f55}
+.seq .x{border:0;background:none;color:var(--dim);min-height:34px;padding:0 6px}
+.pal{display:flex;flex-wrap:wrap;gap:6px}
+.pal button{min-height:38px;min-width:42px;padding:0 10px;border-radius:19px}
+.pal button.on{background:var(--red);color:#fff;border-color:var(--red)}
+.empty{color:var(--dim)}
+.ctrl{width:100%;border-collapse:collapse}
+.ctrl th,.ctrl td{padding:8px;border-bottom:1px solid var(--line);text-align:start}
+.ctrl input{min-height:40px}
+.flow{display:flex;flex-direction:column;gap:8px}
+.flow .it{display:grid;grid-template-columns:2em minmax(0,1fr) auto auto auto;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.flow .n{font:700 20px Oswald,sans-serif;color:var(--gold)}
+.flow button{min-height:40px;padding:0 10px}
+dialog{max-width:min(760px,94vw);width:100%;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog textarea{min-height:300px;font:13px/1.4 ui-monospace,Consolas,monospace}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--gold);color:#16120a;font-weight:700;padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.sum{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.sum span{background:rgba(255,255,255,.08);border-radius:8px;padding:4px 10px;font-size:14px;color:#e6e8f2}
+.sum b{color:var(--gold)}
+@media(max-width:600px){.row2{grid-template-columns:minmax(0,1fr)}.flow .it{grid-template-columns:2em minmax(0,1fr) auto}.flow .it .mv{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Конструктор <b>TITLE SHOT</b></h1>
+        <p class="lead">Настрой игру по-своему: бойцы, удары, комбинации кнопок, оружие, суперспособности, управление, меню и арена. Потом нажми «Скопировать шаблон» и пришли его — игра будет сделана строго по нему.</p>
+      </div>
+      <div class="btns">
+        <button class="main" id="copy">Скопировать шаблон</button>
+        <button id="imp">Вставить шаблон</button>
+        <button class="ghost" id="reset">Сбросить</button>
+      </div>
+    </div>
+    <div class="sum" id="sum"></div>
+    <nav id="tabs" role="tablist"></nav>
+  </div>
+</header>
+<main><div class="wrap" id="view"></div></main>
+
+<dialog id="dlg">
+  <h2 id="dlgT">Шаблон</h2>
+  <p class="hint" id="dlgH"></p>
+  <textarea id="dlgTx" spellcheck="false"></textarea>
+  <div class="btns" style="margin-top:12px;justify-content:flex-end">
+    <button id="dlgCopy" class="main">Скопировать</button>
+    <button id="dlgOk" class="red">Загрузить</button>
+    <button id="dlgClose">Закрыть</button>
+  </div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const KEY = 'titleshot-template-v1';
+const PAD = ['✕','○','□','△','L1','R1','L2','R2','L3','R3','↑','↓','←','→','Options','Share'];
+const ARROWS = new Set(['↑','↓','←','→']);
+
+const S = (id, name, extra = {}) => ({ id, name, ...extra });
+const DEFAULT = {
+  rules: { mode: 'Мясорубка без правил', rounds: 3, winsNeeded: 2, hp: 100, staminaDrain: 50, roundTimer: 'Без таймера', ringOut: true, weapons: true, tables: true, knockdownGetup: 'Мини-игра с курками L2/R2', exhaustionFall: true, damage: 50, speed: 50, difficulty: 'Профи' },
+  fighters: [
+    S('usach', 'Борис Усманов', { nick: 'Усач', model: 'borat.glb (твоя модель)', height: 1.84, style: 'Прессинг', stance: 'Правша', power: 74, speed: 72, stamina: 90, chin: 88, defense: 62, footwork: 70, signature: 'Медвежьи объятия', power2: 'Второе дыхание', bio: 'Уличный боец старой школы. Не сдаётся и работает на публику.', enabled: true }),
+    S('rein', 'Маркус Рейн', { nick: 'Палач', model: 'boxer_3d (твоя модель)', height: 1.9, style: 'Панчер', stance: 'Правша', power: 95, speed: 60, stamina: 70, chin: 86, defense: 64, footwork: 58, signature: 'Казнь', power2: 'Вампир', bio: 'Татуированный нокаутёр из подпольных боёв.', enabled: true }),
+    S('kai', 'Кай Сомчай', { nick: 'Кобра', model: 'thai_boxer (нужен скелет с Mixamo)', height: 1.76, style: 'Контрпанчер', stance: 'Правша', power: 78, speed: 94, stamina: 84, chin: 70, defense: 90, footwork: 92, signature: 'Кобра', power2: 'Призрак', bio: 'Чемпион тайского бокса, ловит на встречных.', enabled: false }),
+  ],
+  moves: [
+    S('jab', 'Джеб', { kind: 'Рука', who: 'Все', seq: [{ k: '□' }], dmg: 5, speed: 'Быстро', effect: 'Нет', range: 'Средняя', anim: 'Прямой передней рукой', note: '' }),
+    S('cross', 'Кросс', { kind: 'Рука', who: 'Все', seq: [{ k: '△' }], dmg: 9, speed: 'Средне', effect: 'Нет', range: 'Средняя', anim: 'Прямой задней рукой', note: '' }),
+    S('hook', 'Боковой', { kind: 'Рука', who: 'Все', seq: [{ k: '✕' }], dmg: 10, speed: 'Средне', effect: 'Оглушение', range: 'Ближняя', anim: 'Боковой', note: '' }),
+    S('upper', 'Апперкот', { kind: 'Рука', who: 'Все', seq: [{ k: '○' }], dmg: 12, speed: 'Средне', effect: 'Оглушение', range: 'Ближняя', anim: 'Апперкот', note: '' }),
+    S('kfront', 'Прямой ногой', { kind: 'Нога', who: 'Все', seq: [{ k: '□', h: ['R1'] }], dmg: 9, speed: 'Средне', effect: 'Отталкивание', range: 'Дальняя', anim: 'Тип / прямой ногой', note: '' }),
+    S('khigh', 'Хай-кик', { kind: 'Нога', who: 'Все', seq: [{ k: '△', h: ['R1'] }], dmg: 16, speed: 'Медленно', effect: 'Оглушение', range: 'Средняя', anim: 'Хай-кик', note: '' }),
+    S('klow', 'Подсечка', { kind: 'Нога', who: 'Все', seq: [{ k: '✕', h: ['R1'] }], dmg: 6, speed: 'Быстро', effect: 'Сбивает с ног', range: 'Средняя', anim: 'Лоу-кик', note: '' }),
+    S('knee', 'Колено', { kind: 'Нога', who: 'Все', seq: [{ k: '○', h: ['R1'] }], dmg: 11, speed: 'Быстро', effect: 'Нет', range: 'Вплотную', anim: 'Колено', note: '' }),
+    S('dodge', 'Уворот / перекат', { kind: 'Защита', who: 'Все', seq: [{ k: 'R3' }], dmg: 0, speed: 'Быстро', effect: 'Неуязвимость', range: '—', anim: 'Перекат', note: 'Вовремя — контратака' }),
+    S('parry', 'Парирование', { kind: 'Защита', who: 'Все', seq: [{ k: 'L2' }], dmg: 0, speed: 'Быстро', effect: 'Оглушение', range: '—', anim: 'Отбив', note: 'Нажать точно перед ударом' }),
+    S('grab', 'Захват и бросок', { kind: 'Бросок', who: 'Все', seq: [{ k: 'L3' }, { k: '□' }], dmg: 8, speed: 'Средне', effect: 'Бросок', range: 'Вплотную', anim: 'Захват', note: 'У канатов — за ринг' }),
+    S('backfist', 'Удар с разворота', { kind: 'Секрет', who: 'Все', seq: [{ k: '←' }, { k: '→' }, { k: '△' }], dmg: 15, speed: 'Медленно', effect: 'Оглушение', range: 'Средняя', anim: 'Разворот', note: '' }),
+    S('superman', 'Супермен', { kind: 'Секрет', who: 'Все', seq: [{ k: '↓' }, { k: '↑' }, { k: '□' }], dmg: 17, speed: 'Средне', effect: 'Нет', range: 'Дальняя', anim: 'Прыжок с ударом', note: '' }),
+    S('headbutt', 'Удар головой', { kind: 'Секрет', who: 'Все', seq: [{ k: '↑' }, { k: '↑' }, { k: '○' }], dmg: 12, speed: 'Средне', effect: 'Оглушение', range: 'Вплотную', anim: 'Удар головой', note: '' }),
+    S('hipthrow', 'Бросок через бедро', { kind: 'Секрет', who: 'Все', seq: [{ k: '↓' }, { k: '→' }, { k: '✕' }], dmg: 12, speed: 'Средне', effect: 'Сбивает с ног', range: 'Вплотную', anim: 'Бросок', note: 'Только из захвата' }),
+    S('rage', 'Ярость', { kind: 'Секрет', who: 'Все', seq: [{ k: '△', h: ['L2', 'R2'] }, { k: '↓' }, { k: '↓' }], dmg: 0, speed: '—', effect: 'Усиление', range: '—', anim: 'Крик', note: 'Когда сил меньше 40%' }),
+    S('lowblow', 'Ниже пояса', { kind: 'Секрет', who: 'Все', seq: [{ k: '✕', h: ['L1'] }, { k: '✕' }], dmg: 6, speed: 'Быстро', effect: 'Оглушение', range: 'Средняя', anim: 'Удар ниже пояса', note: 'Раз за раунд' }),
+    S('choke', 'Медвежьи объятия', { kind: 'Фирменный', who: 'Усач', seq: [{ k: 'R1', h: ['L1'] }], dmg: 30, speed: 'Медленно', effect: 'Перетягивание □', range: 'Вплотную', anim: 'Удушающий захват', note: 'Общая полоса 40, нужно 20 от центра' }),
+    S('execution', 'Казнь', { kind: 'Фирменный', who: 'Палач', seq: [{ k: 'R1', h: ['L1'] }], dmg: 34, speed: 'Медленно', effect: 'Сбивает с ног', range: 'Средняя', anim: 'Удар сверху', note: 'Можно парировать' }),
+    S('cobra', 'Кобра', { kind: 'Фирменный', who: 'Кобра', seq: [{ k: 'R1', h: ['L1'] }], dmg: 28, speed: 'Средне', effect: 'Сбивает с ног', range: 'Дальняя', anim: 'Колено в прыжке', note: '' }),
+  ],
+  weapons: [
+    S('chair', 'Стальной стул', { dmg: 13, heavy: 20, hitsMin: 1, hitsMax: 2, speed: 'Средне', twoHanded: true, effect: 'Оглушение', where: 'Под рингом', model: 'Нарисованный' }),
+    S('hammer', 'Кувалда', { dmg: 16, heavy: 30, hitsMin: 1, hitsMax: 2, speed: 'Медленно', twoHanded: true, effect: 'Сбивает с ног', where: 'Под рингом', model: 'Нарисованный' }),
+    S('bat', 'Бита', { dmg: 10, heavy: 17, hitsMin: 1, hitsMax: 2, speed: 'Быстро', twoHanded: true, effect: 'Нет', where: 'Под рингом', model: 'Нарисованный' }),
+    S('pipe', 'Стальная труба', { dmg: 11, heavy: 19, hitsMin: 1, hitsMax: 2, speed: 'Быстро', twoHanded: false, effect: 'Оглушение', where: 'Под рингом', model: 'Нарисованный' }),
+  ],
+  weaponPull: { seq: [{ k: '□', h: ['L2', 'R1'] }, { k: '↑' }, { k: '↓' }], where: 'Только за рингом, у края', time: 1.4 },
+  powers: [
+    S('wind', 'Второе дыхание', { kind: 'Пассивная', seq: [], cooldown: 0, effect: 'Раз за раунд восстанавливает выносливость', who: 'Все' }),
+    S('chin', 'Каменный подбородок', { kind: 'Пассивная', seq: [], cooldown: 0, effect: 'Раз за раунд не падает от нокдауна', who: 'Все' }),
+    S('berserk', 'Берсерк', { kind: 'Пассивная', seq: [], cooldown: 0, effect: 'Меньше 30% здоровья: +35% урона', who: 'Все' }),
+    S('ghost', 'Призрак', { kind: 'Пассивная', seq: [], cooldown: 0, effect: 'Окно идеального уворота вдвое шире', who: 'Все' }),
+    S('vampire', 'Вампир', { kind: 'Активная', seq: [{ k: '□', h: ['L2', 'R2'] }], cooldown: 22, effect: '6 секунд: 25% урона возвращается здоровьем', who: 'Все' }),
+    S('storm', 'Ураган', { kind: 'Активная', seq: [{ k: '□', h: ['L2', 'R2'] }], cooldown: 20, effect: 'Серия из 5 ударов, последний отбрасывает', who: 'Все' }),
+    S('quake', 'Землетрясение', { kind: 'Активная', seq: [{ k: '□', h: ['L2', 'R2'] }], cooldown: 24, effect: 'Удар о пол сбивает соперника рядом', who: 'Все' }),
+  ],
+  controls: [
+    { act: 'Передвижение', pad: 'Левый стик', kb: 'W A S D' },
+    { act: 'Уклоны корпусом', pad: 'Правый стик', kb: 'Q / E / C / X' },
+    { act: 'Блок / парирование', pad: 'L2', kb: 'Пробел' },
+    { act: 'Удар в корпус (с ударом)', pad: 'L1', kb: 'V' },
+    { act: 'Силовой удар (с ударом)', pad: 'R2', kb: 'Shift' },
+    { act: 'Удары ногами (с кнопкой)', pad: 'R1', kb: 'H / Y / N / M' },
+    { act: 'Уворот / перекат', pad: 'R3', kb: 'F' },
+    { act: 'Действие (захват, канаты, угол)', pad: 'L3', kb: 'G' },
+    { act: 'Фирменная атака', pad: 'L1 + R1', kb: 'R' },
+    { act: 'Камера', pad: 'Share / Touchpad', kb: 'Tab' },
+    { act: 'Пауза', pad: 'Options', kb: 'Esc' },
+  ],
+  screens: [
+    { id: 'splash', name: 'Заставка «Нажми кнопку»', on: true, note: '' },
+    { id: 'menu', name: 'Главное меню', on: true, note: 'Игрок против ИИ, Игрок против игрока, ИИ против ИИ, Управление, Настройки' },
+    { id: 'join', name: 'Подключение игроков (кто на каком геймпаде)', on: true, note: '' },
+    { id: 'select', name: 'Выбор бойца, оружия и суперспособности', on: true, note: 'Бойцы крупно в 3D' },
+    { id: 'prefight', name: 'Параметры боя (раунды, сложность)', on: true, note: '' },
+    { id: 'intro', name: 'Представление бойцов на ринге', on: true, note: '' },
+    { id: 'fight', name: 'Бой', on: true, note: '' },
+    { id: 'results', name: 'Итоги и реванш', on: true, note: '' },
+  ],
+  arena: { place: 'Арена с ринг-ом и трибунами', ringColor: '#2b4a7c', ropes: 'Красный / белый / синий', ringText: 'TITLE SHOT', light: 'Телетрансляция: яркий ринг, тёмный зал', crowd: 'Много, реагируют на удары', camera: 'Сбоку, как трансляция', blood: true, sweat: true, slowmo: true, music: 'Без музыки, звуки зала', commentator: true },
+  ideas: '',
+};
+
+const TABS = [
+  ['rules', 'Правила'], ['fighters', 'Бойцы'], ['moves', 'Удары и приёмы'], ['weapons', 'Оружие'],
+  ['powers', 'Суперспособности'], ['controls', 'Управление'], ['screens', 'Меню и экраны'], ['arena', 'Арена и графика'], ['ideas', 'Идеи'],
+];
+
+const opt = {
+  mode: ['Мясорубка без правил', 'Классический бокс', 'Смешанный'],
+  roundTimer: ['Без таймера', '1 минута', '2 минуты', '3 минуты'],
+  difficulty: ['Новичок', 'Профи', 'Чемпион', 'Легенда'],
+  style: ['Прессинг', 'Панчер', 'Контрпанчер', 'Аутбоксер', 'Боксёр-панчер', 'Уличный боец', 'Тайский бокс', 'Борец'],
+  stance: ['Правша', 'Левша'],
+  kind: ['Рука', 'Нога', 'Защита', 'Бросок', 'Секрет', 'Фирменный', 'Комбо'],
+  speed: ['Очень быстро', 'Быстро', 'Средне', 'Медленно', 'Очень медленно', '—'],
+  effect: ['Нет', 'Оглушение', 'Сбивает с ног', 'Отталкивание', 'Вылет с ринга', 'Бросок', 'Перетягивание □', 'Неуязвимость', 'Усиление', 'Лечение'],
+  range: ['Вплотную', 'Ближняя', 'Средняя', 'Дальняя', '—'],
+  pkind: ['Пассивная', 'Активная'],
+};
+
+let D;
+try { D = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { D = null; }
+if (!D || typeof D !== 'object') D = structuredClone(DEFAULT);
+for (const k of Object.keys(DEFAULT)) if (D[k] === undefined) D[k] = structuredClone(DEFAULT[k]);
+let tab = 'rules';
+let palFor = null; // {list, idx} editing sequence target
+let holdMods = new Set();
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) {} summary(); };
+const toast = (t) => { const e = document.getElementById('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1600); };
+const seqHtml = (seq) => (seq && seq.length ? seq.map((s) => (s.h && s.h.length ? s.h.map((h) => `<span class="k h">${esc(h)}</span>`).join('+') + '+' : '') + `<span class="k ${ARROWS.has(s.k) ? 'arrow' : ''}">${esc(s.k)}</span>`).join(' → ') : '<span class="empty">нет кнопок</span>');
+const sel = (path, v, list) => `<select data-p="${path}">${list.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+const fld = (label, html) => `<div class="f"><label>${esc(label)}</label>${html}</div>`;
+const txt = (path, v) => `<input data-p="${path}" value="${esc(v)}">`;
+const num = (path, v, step = 1) => `<input type="number" step="${step}" data-p="${path}" data-n="1" value="${esc(v)}">`;
+const rng = (path, v, min = 0, max = 100) => `<div class="rng"><input type="range" min="${min}" max="${max}" data-p="${path}" data-n="1" value="${esc(v)}"><output>${esc(v)}</output></div>`;
+const chk = (path, v, label) => `<label class="chk"><input type="checkbox" data-p="${path}" data-b="1" ${v ? 'checked' : ''}> ${esc(label)}</label>`;
+const seqEd = (path, seq) => `<div class="f"><label>Кнопки (по порядку)</label><div class="seq">${seqHtml(seq)}<button class="x" data-seq="${path}" title="Изменить">изменить</button><button class="x" data-clr="${path}" title="Очистить">очистить</button></div>${palFor === path ? palette() : ''}</div>`;
+const palette = () => `<div class="pal" aria-label="Кнопки геймпада">${PAD.map((b) => `<button data-add="${esc(b)}">${esc(b)}</button>`).join('')}</div>
+  <div class="hint">Чтобы кнопку надо было <b>зажать</b> вместе со следующей — нажми её здесь:</div>
+  <div class="pal">${['L1', 'R1', 'L2', 'R2'].map((b) => `<button data-hold="${b}" class="${holdMods.has(b) ? 'on' : ''}">держать ${b}</button>`).join('')}<button data-done="1" class="main">Готово</button></div>`;
+
+const get = (path) => path.split('.').reduce((o, k) => o?.[k], D);
+const set = (path, v) => { const ks = path.split('.'); const last = ks.pop(); const o = ks.reduce((a, k) => a[k], D); o[last] = v; };
+
+function listSection(key, title, hint, render, blank) {
+  return `<div class="sec-h"><div><h2>${title}</h2><p class="hint">${hint}</p></div><button class="red" data-addit="${key}">Добавить</button></div>
+  <div class="grid">${D[key].map((it, i) => `<div class="card">${render(it, `${key}.${i}`, i)}<div class="btns"><button class="ghost" data-dup="${key}.${i}">Копия</button><button class="ghost" data-del="${key}.${i}">Удалить</button></div></div>`).join('')}</div>`;
+}
+
+const fighterNames = () => ['Все', ...D.fighters.map((f) => f.nick || f.name)];
+
+const R = {
+  rules() {
+    const r = D.rules, p = 'rules';
+    return `<div class="sec-h"><div><h2>Правила боя</h2><p class="hint">Общие настройки: как идёт бой, что разрешено, сколько раундов.</p></div></div>
+    <div class="grid"><div class="card">
+      ${fld('Режим', sel(p + '.mode', r.mode, opt.mode))}
+      <div class="row2">${fld('Раундов в бою', num(p + '.rounds', r.rounds))}${fld('Побед для выигрыша', num(p + '.winsNeeded', r.winsNeeded))}</div>
+      ${fld('Таймер раунда', sel(p + '.roundTimer', r.roundTimer, opt.roundTimer))}
+      ${fld('Сложность ИИ по умолчанию', sel(p + '.difficulty', r.difficulty, opt.difficulty))}
+    </div><div class="card">
+      ${fld('Здоровье бойца', num(p + '.hp', r.hp))}
+      ${fld('Общий урон (меньше — бои длиннее)', rng(p + '.damage', r.damage))}
+      ${fld('Скорость игры', rng(p + '.speed', r.speed))}
+      ${fld('Как быстро тратится выносливость', rng(p + '.staminaDrain', r.staminaDrain))}
+    </div><div class="card">
+      ${chk(p + '.ringOut', r.ringOut, 'Можно вылетать и выходить за ринг')}
+      ${chk(p + '.weapons', r.weapons, 'Оружие разрешено')}
+      ${chk(p + '.tables', r.tables, 'Ломающиеся столы')}
+      ${chk(p + '.exhaustionFall', r.exhaustionFall, 'Падение от усталости')}
+      ${fld('Как встать после падения', txt(p + '.knockdownGetup', r.knockdownGetup))}
+    </div></div>`;
+  },
+  fighters() {
+    return listSection('fighters', 'Бойцы', 'Имя, модель, характеристики, фирменная атака. Выключенные бойцы не попадут в игру.', (f, p) => `
+      <div class="ch"><b>${esc(f.nick || f.name)}</b>${chk(p + '.enabled', f.enabled, 'в игре')}</div>
+      <div class="row2">${fld('Имя', txt(p + '.name', f.name))}${fld('Прозвище', txt(p + '.nick', f.nick))}</div>
+      ${fld('3D-модель (файл или описание)', txt(p + '.model', f.model))}
+      <div class="row2">${fld('Стиль', sel(p + '.style', f.style, opt.style))}${fld('Стойка', sel(p + '.stance', f.stance, opt.stance))}</div>
+      ${fld('Рост, м', num(p + '.height', f.height, 0.01))}
+      ${[['power', 'Сила удара'], ['speed', 'Скорость'], ['stamina', 'Выносливость'], ['chin', 'Подбородок'], ['defense', 'Защита'], ['footwork', 'Работа ног']].map(([k, n]) => fld(n, rng(p + '.' + k, f[k]))).join('')}
+      <div class="row2">${fld('Фирменная атака', sel(p + '.signature', f.signature, ['Нет', ...D.moves.filter((m) => m.kind === 'Фирменный').map((m) => m.name)]))}${fld('Суперспособность', sel(p + '.power2', f.power2, ['Любая на выбор', ...D.powers.map((m) => m.name)]))}</div>
+      ${fld('Описание', `<textarea data-p="${p}.bio">${esc(f.bio)}</textarea>`)}`);
+  },
+  moves() {
+    return listSection('moves', 'Удары и приёмы', 'Каждый удар: на какие кнопки, сколько урона, что делает и кому доступен. Для секретов и комбо — несколько кнопок подряд.', (m, p) => `
+      <div class="ch"><b>${esc(m.name)}</b><span class="tag">${esc(m.kind)} · ${esc(m.who)}</span></div>
+      <div class="row2">${fld('Название', txt(p + '.name', m.name))}${fld('Тип', sel(p + '.kind', m.kind, opt.kind))}</div>
+      ${seqEd(p + '.seq', m.seq)}
+      <div class="row2">${fld('Кому доступен', sel(p + '.who', m.who, fighterNames()))}${fld('Урон', num(p + '.dmg', m.dmg))}</div>
+      <div class="row2">${fld('Скорость', sel(p + '.speed', m.speed, opt.speed))}${fld('Дистанция', sel(p + '.range', m.range, opt.range))}</div>
+      ${fld('Эффект', sel(p + '.effect', m.effect, opt.effect))}
+      ${fld('Как выглядит (анимация)', txt(p + '.anim', m.anim))}
+      ${fld('Условие / заметка', txt(p + '.note', m.note))}`);
+  },
+  weapons() {
+    const wp = D.weaponPull;
+    return `<div class="card" style="margin-bottom:16px">
+      <div class="ch"><b>Как достать оружие</b></div>
+      ${seqEd('weaponPull.seq', wp.seq)}
+      <div class="row2">${fld('Где можно', txt('weaponPull.where', wp.where))}${fld('Сколько длится, сек', num('weaponPull.time', wp.time, 0.1))}</div>
+    </div>` + listSection('weapons', 'Оружие', 'Урон обычного и мощного удара, через сколько ударов ломается.', (w, p) => `
+      <div class="ch"><b>${esc(w.name)}</b></div>
+      ${fld('Название', txt(p + '.name', w.name))}
+      <div class="row2">${fld('Урон удара', num(p + '.dmg', w.dmg))}${fld('Урон мощного', num(p + '.heavy', w.heavy))}</div>
+      <div class="row2">${fld('Ломается от, ударов', num(p + '.hitsMin', w.hitsMin))}${fld('до, ударов', num(p + '.hitsMax', w.hitsMax))}</div>
+      <div class="row2">${fld('Скорость', sel(p + '.speed', w.speed, opt.speed))}${fld('Эффект', sel(p + '.effect', w.effect, opt.effect))}</div>
+      ${chk(p + '.twoHanded', w.twoHanded, 'Двумя руками')}
+      <div class="row2">${fld('Где лежит', txt(p + '.where', w.where))}${fld('Модель', txt(p + '.model', w.model))}</div>`);
+  },
+  powers() {
+    return listSection('powers', 'Суперспособности', 'Пассивные работают сами, активные включаются кнопками и перезаряжаются.', (w, p) => `
+      <div class="ch"><b>${esc(w.name)}</b><span class="tag">${esc(w.kind)}</span></div>
+      <div class="row2">${fld('Название', txt(p + '.name', w.name))}${fld('Тип', sel(p + '.kind', w.kind, opt.pkind))}</div>
+      ${w.kind === 'Активная' ? seqEd(p + '.seq', w.seq) + fld('Перезарядка, сек', num(p + '.cooldown', w.cooldown)) : ''}
+      ${fld('Что делает', `<textarea data-p="${p}.effect">${esc(w.effect)}</textarea>`)}
+      ${fld('Кому доступна', sel(p + '.who', w.who, fighterNames()))}`);
+  },
+  controls() {
+    return `<div class="sec-h"><div><h2>Управление</h2><p class="hint">Что на какой кнопке. Впиши как удобно тебе.</p></div><button class="red" data-addctl="1">Добавить строку</button></div>
+    <div class="card scroll"><table class="ctrl stack"><thead><tr><th>Действие</th><th>Геймпад PS</th><th>Клавиатура</th><th></th></tr></thead><tbody>
+    ${D.controls.map((c, i) => `<tr><td>${txt(`controls.${i}.act`, c.act)}</td><td>${txt(`controls.${i}.pad`, c.pad)}</td><td>${txt(`controls.${i}.kb`, c.kb)}</td><td><button class="ghost" data-del="controls.${i}">Удалить</button></td></tr>`).join('')}
+    </tbody></table></div>`;
+  },
+  screens() {
+    return `<div class="sec-h"><div><h2>Меню и экраны</h2><p class="hint">Порядок экранов от запуска до боя. Выключи лишнее, поменяй местами, допиши, что должно быть на каждом.</p></div><button class="red" data-addscr="1">Добавить экран</button></div>
+    <div class="flow">${D.screens.map((s, i) => `<div class="it"><span class="n">${i + 1}</span><div class="f">${txt(`screens.${i}.name`, s.name)}${txt(`screens.${i}.note`, s.note)}</div><input type="checkbox" data-p="screens.${i}.on" data-b="1" ${s.on ? 'checked' : ''} aria-label="Включён"><button class="mv" data-up="${i}">↑</button><button class="mv" data-down="${i}">↓</button></div>`).join('')}</div>`;
+  },
+  arena() {
+    const a = D.arena, p = 'arena';
+    return `<div class="sec-h"><div><h2>Арена и графика</h2><p class="hint">Как выглядит место боя, свет, камера и звук.</p></div></div>
+    <div class="grid"><div class="card">
+      ${fld('Место', txt(p + '.place', a.place))}
+      <div class="row2">${fld('Цвет ринга', `<input type="color" data-p="${p}.ringColor" value="${esc(a.ringColor)}">`)}${fld('Надпись на ринге', txt(p + '.ringText', a.ringText))}</div>
+      ${fld('Канаты', txt(p + '.ropes', a.ropes))}
+      ${fld('Свет', txt(p + '.light', a.light))}
+    </div><div class="card">
+      ${fld('Зрители', txt(p + '.crowd', a.crowd))}
+      ${fld('Камера', txt(p + '.camera', a.camera))}
+      ${fld('Музыка и звук', txt(p + '.music', a.music))}
+      ${chk(p + '.commentator', a.commentator, 'Голос комментатора')}
+      ${chk(p + '.blood', a.blood, 'Кровь')}
+      ${chk(p + '.sweat', a.sweat, 'Пот и брызги')}
+      ${chk(p + '.slowmo', a.slowmo, 'Замедление на сильных ударах')}
+    </div></div>`;
+  },
+  ideas() {
+    return `<div class="sec-h"><div><h2>Идеи и пожелания</h2><p class="hint">Всё, что не влезло в другие вкладки: что не нравится, что добавить, примеры из других игр.</p></div></div>
+    <div class="card"><textarea data-p="ideas" style="min-height:320px" placeholder="Например: сделать замедленный повтор нокаута, добавить бойца-женщину, …">${esc(D.ideas)}</textarea></div>`;
+  },
+};
+
+function summary() {
+  const on = D.fighters.filter((f) => f.enabled).length;
+  document.getElementById('sum').innerHTML = [
+    ['Бойцов', `${on} из ${D.fighters.length}`], ['Ударов и приёмов', D.moves.length], ['Оружия', D.weapons.length], ['Суперспособностей', D.powers.length], ['Экранов', D.screens.filter((s) => s.on).length],
+  ].map(([a, b]) => `<span>${a}: <b>${esc(b)}</b></span>`).join('');
+}
+
+function draw() {
+  document.getElementById('tabs').innerHTML = TABS.map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join('');
+  document.getElementById('view').innerHTML = R[tab]();
+  summary();
+}
+
+const view = document.getElementById('view');
+view.addEventListener('input', (e) => {
+  const t = e.target, p = t.dataset.p;
+  if (!p) return;
+  let v = t.dataset.b ? t.checked : t.dataset.n ? Number(t.value) : t.value;
+  set(p, v);
+  if (t.type === 'range') t.nextElementSibling.textContent = t.value;
+  save();
+});
+view.addEventListener('change', (e) => { const t = e.target; if (t.tagName === 'SELECT' || t.type === 'checkbox') { if (/\.(kind|who|enabled)$/.test(t.dataset.p || '')) draw(); } });
+view.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.seq) { palFor = palFor === d.seq ? null : d.seq; holdMods = new Set(); draw(); }
+  else if (d.clr) { set(d.clr, []); save(); draw(); }
+  else if (d.add && palFor) { const seq = get(palFor); seq.push(holdMods.size ? { k: d.add, h: [...holdMods] } : { k: d.add }); holdMods = new Set(); save(); draw(); }
+  else if (d.hold) { holdMods.has(d.hold) ? holdMods.delete(d.hold) : holdMods.add(d.hold); draw(); }
+  else if (d.done) { palFor = null; draw(); }
+  else if (d.addit) {
+    const k = d.addit, base = D[k][D[k].length - 1] || DEFAULT[k][0];
+    const it = structuredClone(base); it.id = k + Date.now(); it.name = 'Новый'; if ('nick' in it) it.nick = 'Новый';
+    D[k].push(it); save(); draw(); toast('Добавлено');
+  }
+  else if (d.dup) { const [k, i] = d.dup.split('.'); const it = structuredClone(D[k][+i]); it.id = k + Date.now(); it.name += ' (копия)'; D[k].splice(+i + 1, 0, it); save(); draw(); }
+  else if (d.del) { const [k, i] = d.del.split('.'); D[k].splice(+i, 1); save(); draw(); toast('Удалено'); }
+  else if (d.addctl) { D.controls.push({ act: 'Новое действие', pad: '', kb: '' }); save(); draw(); }
+  else if (d.addscr) { D.screens.push({ id: 's' + Date.now(), name: 'Новый экран', on: true, note: '' }); save(); draw(); }
+  else if (d.up || d.down) { const i = +(d.up ?? d.down), j = d.up ? i - 1 : i + 1; if (j >= 0 && j < D.screens.length) { [D.screens[i], D.screens[j]] = [D.screens[j], D.screens[i]]; save(); draw(); } }
+});
+document.getElementById('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; palFor = null; draw(); } });
+
+const dlg = document.getElementById('dlg'), tx = document.getElementById('dlgTx');
+const exportText = () => 'ШАБЛОН ИГРЫ TITLE SHOT — сделай игру строго по нему.\n' + JSON.stringify(D, null, 2);
+document.getElementById('copy').addEventListener('click', async () => {
+  const t = exportText();
+  try { await navigator.clipboard.writeText(t); toast('Шаблон скопирован — вставь его в чат'); }
+  catch (e) { document.getElementById('dlgT').textContent = 'Шаблон'; document.getElementById('dlgH').textContent = 'Выдели всё (Ctrl+A), скопируй (Ctrl+C) и вставь в чат.'; tx.value = t; document.getElementById('dlgOk').hidden = true; dlg.showModal(); tx.select(); }
+});
+document.getElementById('imp').addEventListener('click', () => { document.getElementById('dlgT').textContent = 'Вставить шаблон'; document.getElementById('dlgH').textContent = 'Вставь сюда сохранённый шаблон и нажми «Загрузить».'; tx.value = ''; document.getElementById('dlgOk').hidden = false; dlg.showModal(); });
+document.getElementById('dlgOk').addEventListener('click', () => {
+  try { const s = tx.value; const j = JSON.parse(s.slice(s.indexOf('{'))); for (const k of Object.keys(DEFAULT)) if (j[k] === undefined) j[k] = structuredClone(DEFAULT[k]); D = j; save(); draw(); dlg.close(); toast('Шаблон загружен'); }
+  catch (e) { toast('Не получилось прочитать шаблон'); }
+});
+document.getElementById('dlgCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(tx.value); toast('Скопировано'); } catch (e) { tx.select(); toast('Нажми Ctrl+C'); } });
+document.getElementById('dlgClose').addEventListener('click', () => dlg.close());
+const rb = document.getElementById('reset');
+rb.addEventListener('click', () => {
+  if (rb.dataset.arm !== '1') { rb.dataset.arm = '1'; rb.textContent = 'Точно сбросить?'; setTimeout(() => { rb.dataset.arm = ''; rb.textContent = 'Сбросить'; }, 3000); return; }
+  rb.dataset.arm = ''; rb.textContent = 'Сбросить';
+  D = structuredClone(DEFAULT); save(); draw(); toast('Возвращено как в игре сейчас');
+});
+
+draw();
+}
+</script>
+</body>
+</html>
