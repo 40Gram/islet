@@ -1,0 +1,174 @@
+units("mm")
+# =====================================================================
+#  Metro-style wrist watch — parametric case (Sculta-Pipe)
+#  X = across the wrist, Y = along the strap (lugs), Z = up.
+#  z = 0 is the joint plane between the case and the back cover.
+# =====================================================================
+
+# ---------- main dimensions ----------
+W = 48.0          # case width (X)
+L = 50.0          # case length without lugs (Y)
+R = 5.0           # corner radius (plan view)
+WALL = 2.2        # side wall
+T = 12.3          # case height (top face) above the joint plane
+BEZ_H = 1.0       # extra height of the top block (flat top: prints face-down, no supports)
+BEZ_RO = 20.0     # engraved bezel groove radius
+
+# ---------- crystal and display ----------
+DCX = 0.0
+DCY = 3.0         # display centre offset toward 12 o'clock
+GLASS_D = 36.0    # flat mineral watch crystal, diameter
+GLASS_T = 1.5     # crystal thickness
+GLASS_CLR = 0.3   # diametral clearance for the crystal
+GLASS_SINK = 0.2  # crystal sits this far below the bezel top
+LEDGE = 1.0       # plate under the crystal (ledge thickness)
+APERTURE_D = 33.0 # viewing window (GC9A01 active area = 32.4)
+DISP_D = 36.0     # round display module diameter (MEASURE YOURS!)
+POST_H = 2.0      # locating posts for the display
+
+# ---------- strap ----------
+STRAP = 22.0      # strap width (spring bar length)
+LUG_T = 2.5       # lug prong thickness
+BAR_Y = 30.0      # spring bar axis, distance from centre (Y)
+BAR_Z = 3.0       # spring bar axis height
+BAR_HOLE = 1.2    # through hole for the spring bar tips
+
+# ---------- buttons / USB / screws ----------
+BTN_Y1 = 4.0
+BTN_Y2 = 13.0
+BTN_Z = 3.2
+BTN_HOLE = 3.6
+USB_Y = 8.6       # XIAO USB-C centre (Y)
+USB_Z = 3.4       # XIAO USB-C centre (Z), XIAO on 0.8 mm foam tape
+BOSS_R = 2.6
+PILOT_D = 1.6     # M2 self-tapping pilot
+BACK_T = 2.0      # back cover thickness
+
+# ---------- derived ----------
+WI = W/2 - WALL
+LI = L/2 - WALL
+RI = R - WALL
+TOP = T + BEZ_H
+REC_BOT = TOP - GLASS_SINK - GLASS_T
+UNDER = REC_BOT - LEDGE
+BX = WI - 2.4
+BY = LI - 2.4
+GR = (GLASS_D + GLASS_CLR) / 2
+
+# ---------- helpers ----------
+def sg(k) = cos((k*90+45)*pi/180) / abs(cos((k*90+45)*pi/180))
+def sh(k) = sin((k*90+45)*pi/180) / abs(sin((k*90+45)*pi/180))
+def rr(w, h, r, n=10) = [((w/2-r)*sg(floor(i/n)) + r*cos((floor(i/n)*90 + (i%n)*90/(n-1))*pi/180), (h/2-r)*sh(floor(i/n)) + r*sin((floor(i/n)*90 + (i%n)*90/(n-1))*pi/180)) for i in range(4*n)]
+def lug(x0, s) = extrude2d([(L/2-2, 0), (BAR_Y+1.5, 0), (BAR_Y+3, 1.6), (BAR_Y+3, 4.4), (BAR_Y+1.4, 6.0), (L/2, 12.0), (L/2-2, 12.0)], x0, x0+LUG_T) | rot(90, 0, 90) | scale(1, s, 1)
+def notch(a) = box(1.2, 0.8, 2, at=(DCX + (GR+1.2)*cos(a*pi/180), DCY + (GR+1.2)*sin(a*pi/180), TOP + 0.5), rot=(0, 0, a))
+def screwmark(x, y) = [pipe(1.8, 1.3, 1.0, segs=32, z0=TOP-0.5, at=(x, y, 0)), box(2.6, 0.5, 1.0, at=(x, y, TOP), rot=(0, 0, 35))]
+
+# ---------- body ----------
+_body = extrude2d(rr(W, L, R), 0, TOP)
+  | bevel(top_rim, 1.2, segs=3)
+  | bevel(bottom_rim, 0.4)
+_bezel = [pipe(BEZ_RO + 0.8, BEZ_RO, 2, segs=96, z0=TOP - 0.6, at=(DCX, DCY, 0))] + [notch(i*15) for i in range(24)]
+_lugs = [lug(STRAP/2 + 0.1, 1), lug(-STRAP/2 - 0.1 - LUG_T, 1), lug(STRAP/2 + 0.1, -1), lug(-STRAP/2 - 0.1 - LUG_T, -1)]
+_heads = screwmark(WI-3.0, LI-0.6) + screwmark(-WI+3.0, LI-0.6) + screwmark(WI-3.0, -LI+0.6) + screwmark(-WI+3.0, -LI+0.6)
+
+# ---------- inside ----------
+_cavity = extrude2d(rr(2*WI, 2*LI, RI), -1, UNDER)
+_bosses = [cyl(BOSS_R, UNDER + 0.5, segs=32, z0=0, at=(sx*BX, sy*BY, 0)) for (sx, sy) in [(1,1),(-1,1),(1,-1),(-1,-1)]]
+_posts = [cyl(0.8, POST_H + 0.3, segs=16, z0=UNDER - POST_H, at=(DCX + (DISP_D/2 + 0.95)*cos((45+90*i)*pi/180), DCY + (DISP_D/2 + 0.95)*sin((45+90*i)*pi/180), 0)) for i in range(4)]
+# switch pocket for a 6x6 mm tact switch (body 6 x 6 x 3.5) lying with the plunger toward +X
+def pocket(yb) = [box(6.6, 1.2, 6.2, at=(WI - 3.0, yb + 3.75, BTN_Z)), box(6.6, 1.2, 6.2, at=(WI - 3.0, yb - 3.75, BTN_Z)), box(1.2, 8.7, 6.2, at=(WI - 5.9, yb, BTN_Z))]
+_pockets = pocket(BTN_Y1) + pocket(BTN_Y2)
+
+# ---------- cutters ----------
+_glass = cyl(GR, 5, segs=128, z0=REC_BOT, at=(DCX, DCY, 0))
+_aperture = cyl(APERTURE_D/2, 5, segs=128, z0=UNDER - 1, at=(DCX, DCY, 0))
+_aperture_chamfer = cone(APERTURE_D/2, APERTURE_D/2 + 0.8, 0.8, segs=128) | move(DCX, DCY, REC_BOT - 0.8 + 0.4)
+_pilots = [cyl(PILOT_D/2, 9.5, segs=24, z0=-1, at=(sx*BX, sy*BY, 0)) for (sx, sy) in [(1,1),(-1,1),(1,-1),(-1,-1)]]
+_bar_holes = [cyl(BAR_HOLE/2, W + 20, segs=24, axis=x, at=(0, s*BAR_Y, BAR_Z)) for s in [1, -1]]
+_btn_holes = [cyl(BTN_HOLE/2, 8, segs=32, axis=x, at=(WI + 1, yb, BTN_Z)) for yb in [BTN_Y1, BTN_Y2]]
+_usb = extrude2d(rr(9.8, 4.2, 2.0, 8), -WI - 4, -WI + 2) | rot(90, 0, 90) | move(0, USB_Y, USB_Z)
+_usb_cb = extrude2d(rr(12.6, 6.6, 3.2, 8), -W/2 - 2, -W/2 + 1.0) | rot(90, 0, 90) | move(0, USB_Y, USB_Z)
+# status LED window (WS2812B behind a diffuser)
+LED_Y = -LI + 2.5
+_led = box(8, 2.4, 10, at=(DCX, LED_Y, TOP))
+_diff = box(10.4, 4.4, 2, at=(DCX, LED_Y, TOP - 0.8 + 1))
+
+case = _body
+  | add(_lugs)
+  | cut(_bezel)
+  | cut(_heads)
+  | cut(_cavity)
+  | add(_bosses)
+  | add(_posts)
+  | add(_pockets)
+  | cut(_glass)
+  | cut(_aperture)
+  | cut(_aperture_chamfer)
+  | cut(_pilots)
+  | cut(_bar_holes)
+  | cut(_btn_holes)
+  | cut(_usb)
+  | cut(_usb_cb)
+  | cut(_led)
+  | cut(_diff)
+  | mat("gunmetal", color=(0.30, 0.31, 0.29), metallic=0.85, roughness=0.45)
+
+# ---------- back cover ----------
+_csk = [cone(2.25, 1.0, 1.25, segs=32) | move(sx*BX, sy*BY, -BACK_T + 0.625 - 0.01) for (sx, sy) in [(1,1),(-1,1),(1,-1),(-1,-1)]]
+_holes = [cyl(1.15, 6, segs=24, at=(sx*BX, sy*BY, -1)) for (sx, sy) in [(1,1),(-1,1),(1,-1),(-1,-1)]]
+_grooves = [box(26, 0.8, 1.0, at=(0, -9 + 4.5*i, -BACK_T)) for i in range(5)]
+back = extrude2d(rr(W, L, R), -BACK_T, 0)
+  | bevel(bottom_rim, 0.6, segs=2)
+  | cut(_csk)
+  | cut(_holes)
+  | cut(_grooves)
+  | mat("steel", color=(0.55, 0.56, 0.54), metallic=0.9, roughness=0.35)
+
+# ---------- buttons (print 2) ----------
+def button(yb) = cyl(BTN_HOLE/2 - 0.2, WALL + 1.4, segs=32, axis=x, at=(WI + (WALL + 1.2)/2 - 0.1, yb, BTN_Z))
+  | add(cyl(2.75, 0.8, segs=32, axis=x, at=(WI - 0.41, yb, BTN_Z)))
+btn1 = button(BTN_Y1) | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.9, roughness=0.3)
+btn2 = button(BTN_Y2) | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.9, roughness=0.3)
+
+# ---------- LED diffuser (print in clear/natural PETG) ----------
+diffuser = box(10.0, 4.0, 0.8, at=(DCX, LED_Y, TOP - 0.4))
+  | mat("led", color=(0.35, 0.75, 1.0), emissive=(0.25, 0.65, 1.0), roughness=0.2)
+
+# ---------- crystal (visual only, buy a 36 x 1.5 mm flat mineral crystal) ----------
+crystal = cyl(GLASS_D/2, GLASS_T, segs=128, z0=REC_BOT, at=(DCX, DCY, 0))
+  | mat("glass", color=(0.8, 0.9, 1.0), alpha=0.25, transmission=0.8)
+
+# ---------- checks ----------
+clearance(case, back)
+clearance(case, crystal)
+clearance(case, btn1)
+section(case, 5.0)
+section(case, 11.0)
+
+# =====================================================================
+#  FIT CHECK — dummy electronics (dimensions from datasheets + margin)
+# =====================================================================
+d_xiao = box(21.0, 17.8, 1.0, at=(-WI + 10.5, USB_Y, 1.3))
+  | add(box(7.4, 9.0, 3.3, at=(-WI + 3.7, USB_Y, 1.8 + 1.6)))
+  | add(box(12, 14, 2.6, at=(-8.0, USB_Y, 1.8 + 1.3)))
+  | mat("pcb_blue", color=(0.1, 0.3, 0.7))
+d_batt = box(30.5, 20.5, 4.6, at=(0, -11.3, 0.3 + 2.3)) | mat("lipo", color=(0.8, 0.8, 0.85))
+d_disp = cyl(DISP_D/2, 4.0, segs=96, z0=UNDER - 4.0, at=(DCX, DCY, 0)) | mat("disp", color=(0.1, 0.1, 0.1))
+d_sw1 = box(3.5, 6.0, 6.0, at=(WI - 1.8 - 1.75, BTN_Y1, BTN_Z)) | add(cyl(1.75, 0.82, segs=24, axis=x, at=(WI - 1.4, BTN_Y1, BTN_Z))) | mat("sw", color=(0.2, 0.2, 0.2))
+d_sw2 = box(3.5, 6.0, 6.0, at=(WI - 1.8 - 1.75, BTN_Y2, BTN_Z)) | add(cyl(1.75, 0.82, segs=24, axis=x, at=(WI - 1.4, BTN_Y2, BTN_Z))) | mat("sw", color=(0.2, 0.2, 0.2))
+d_led = box(5.0, 5.0, 1.6, at=(DCX, LED_Y, UNDER - 0.8)) | mat("ws2812", color=(0.95, 0.95, 0.95))
+clearance(case, d_xiao)
+clearance(case, d_batt)
+clearance(case, d_disp)
+clearance(case, d_sw1)
+clearance(case, d_sw2)
+clearance(case, d_led)
+clearance(d_disp, d_xiao)
+clearance(d_disp, d_batt)
+clearance(d_disp, d_sw1)
+clearance(d_disp, d_sw2)
+clearance(d_xiao, d_batt)
+clearance(d_batt, d_led)
+clearance(d_batt, d_sw1)
+clearance(back, d_batt)
+clearance(btn1, d_sw1)
