@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+- Find your cursor: shake the mouse quickly left-right 8–10 times and the real cursor smoothly grows for about two seconds, then shrinks back. Circles, vertical or diagonal movement are ignored. Does not trigger in games; works over fullscreen video in browsers and players. Can be switched off in Settings.
+- Fullscreen video (e.g. YouTube in Firefox): the island hides and appears only when you hover over it; clicks on the other monitor no longer wake it.
+
 ## 1.0.4
 - Keyboards too: battery of wireless keyboards next to the mouse, gamepad and headphones (keyboard icon).
 - Works with almost any model: besides Logitech, Sony, Xbox and MCHOSE, Islet now reads the standard HID “Battery Strength” field that many wireless keyboards, mice and their dongles report, and recognises Bluetooth keyboards, mice and gamepads by their Bluetooth device class, not only by name.

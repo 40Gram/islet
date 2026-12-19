@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace DynamicIsland;
 
-public class UserCommand { public string Name { get; set; } = ""; public string Path { get; set; } = ""; public string? Args { get; set; } public List<string> Aliases { get; set; } = new(); public string? Process { get; set; } public string? WindowTitle { get; set; } public bool Hidden { get; set; } }
+public class UserCommand { public string Name { get; set; } = ""; public string Path { get; set; } = ""; public string? Args { get; set; } public List<string> Aliases { get; set; } = new(); public string? Process { get; set; } public string? WindowTitle { get; set; } public bool Hidden { get; set; } public string? Icon { get; set; } }
 
 /// Клавиша, которую можно «залипить» (зажать) горячей клавишей: первое нажатие зажимает, второе отпускает.
 public class HoldKey { public string Key { get; set; } = ""; public string Hotkey { get; set; } = ""; }

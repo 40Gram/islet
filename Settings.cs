@@ -134,6 +134,8 @@ public class Settings
     public bool BatteryEnabled { get; set; } = true;
     /// Тот же заряд маленькими значками на свёрнутом острове (справа).
     public bool MiniBattery { get; set; } = true;
+    /// Быстро потрясли мышью — курсор ненадолго увеличивается, чтобы его найти.
+    public bool ShakeToFind { get; set; } = true;
     public string City { get; set; } = "";
     public string CityName { get; set; } = "";
     public double? Lat { get; set; }

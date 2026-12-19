@@ -6,6 +6,7 @@ public static class LocData
 {
     public static readonly string[] Pairs =
     {
+        "Найти курсор: потрясти мышью — курсор увеличится", "Find the cursor: shake the mouse and it grows",
         "Заряд и на свёрнутом острове (справа)", "Battery on the collapsed island too (right side)",
         "Показывать заряд мыши, клавиатуры, геймпада и наушников", "Show mouse, keyboard, gamepad and headphone battery",
         "Сворачивать через, мс после ухода курсора (0 — сразу)", "Collapse after, ms once the cursor leaves (0 — instantly)",

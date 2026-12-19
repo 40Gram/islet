@@ -111,6 +111,7 @@ public class SettingsWindow : Window
         Chk("Показывать погоду", cfg.WeatherEnabled, v => cfg.WeatherEnabled = v);
         Chk("Показывать заряд мыши, клавиатуры, геймпада и наушников", cfg.BatteryEnabled, v => cfg.BatteryEnabled = v);
         Chk("Заряд и на свёрнутом острове (справа)", cfg.MiniBattery, v => cfg.MiniBattery = v);
+        Chk("Найти курсор: потрясти мышью — курсор увеличится", cfg.ShakeToFind, v => cfg.ShakeToFind = v);
         Txt("Город", cfg.City, v => { if (v.Trim() != cfg.City) { cfg.City = v.Trim(); cfg.Lat = null; cfg.Lon = null; } });
 
         // ---------- Конструктор своего профиля ----------

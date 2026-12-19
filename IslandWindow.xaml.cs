@@ -188,6 +188,7 @@ public partial class IslandWindow : Window
         wxTimer.Tick += async (_, _) => await RefreshWeatherAsync();
         wxTimer.Start();
         SetupBattery();
+        shake.Blocked = ShakeBlocked;
         await media.InitAsync();
     }
 
@@ -198,6 +199,7 @@ public partial class IslandWindow : Window
         try { meter.Dispose(); } catch { }
         try { mixer.Dispose(); } catch { }
         try { batt?.Dispose(); } catch { }
+        try { shake.Dispose(); } catch { }
         try { if (mouseHook != IntPtr.Zero) UnhookWindowsHookEx(mouseHook); mouseHook = IntPtr.Zero; } catch { }
         try { if (fgHook != IntPtr.Zero) UnhookWinEvent(fgHook); if (moveHook != IntPtr.Zero) UnhookWinEvent(moveHook); } catch { }
         try { sys.Dispose(); } catch { }
@@ -691,30 +693,105 @@ public partial class IslandWindow : Window
         return GetLastInputInfo(ref i) ? (Environment.TickCount - (int)i.dwTime) / 1000.0 : 0;
     }
 
-    // Полноэкранным считаем окно другой программы без заголовка, закрывающее весь выбранный монитор.
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] struct APPBARDATA { public uint cbSize; public IntPtr hWnd; public uint uCallbackMessage, uEdge; public int l, t, r, b; public IntPtr lParam; }
+    [DllImport("shell32.dll")] static extern UIntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+    /// Панель задач скрывается сама? Тогда развёрнутое окно тоже закрывает весь экран, и это ещё не «полный экран».
+    static bool TaskbarAutoHide()
+    {
+        var d = new APPBARDATA { cbSize = (uint)Marshal.SizeOf<APPBARDATA>() };
+        return ((ulong)SHAppBarMessage(4 /* ABM_GETSTATE */, ref d) & 1) != 0;
+    }
+
+    // Полноэкранным считаем окно другой программы, закрывающее весь монитор острова (вместе с местом под панель задач).
+    // Смотрим не только активное окно, но и то, что лежит поверх середины этого монитора: тогда клик по второму
+    // монитору не «будит» остров, пока на его мониторе идёт видео во весь экран.
     bool DetectFullscreen()
     {
         try
         {
-            var h = GetForegroundWindow();
-            if (h == IntPtr.Zero || h == hwnd) return false;
-            GetWindowThreadProcessId(h, out var pid);
-            if (pid == (uint)Environment.ProcessId) return false;
-            var sb = new System.Text.StringBuilder(64); GetClassName(h, sb, 64);
-            if (sb.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
-            if ((GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000) return false;
             var all = Forms.Screen.AllScreens;
             var target = all[Math.Clamp(cfg.MonitorIndex, 0, all.Length - 1)].Bounds;
-            if (Forms.Screen.FromHandle(h).Bounds != target) return false;
-            GetWindowRect(h, out var r);
-            if (r.L <= target.Left && r.T <= target.Top && r.R >= target.Right && r.B >= target.Bottom) return true;
-            return SHQueryUserNotificationState(out var s3) == 0 && s3 == 3;
+            if (IsFullscreenOn(GetForegroundWindow(), target, true)) return true;
+            var mid = WindowFromPoint(new POINTI { X = target.Left + target.Width / 2, Y = target.Top + target.Height / 2 });
+            return IsFullscreenOn(GetAncestor(mid, 2), target, false);
         }
         catch { return false; }
     }
 
+    bool IsFullscreenOn(IntPtr h, System.Drawing.Rectangle target, bool foreground)
+    {
+        if (h == IntPtr.Zero || h == hwnd || IsIconic(h)) return false;
+        GetWindowThreadProcessId(h, out var pid);
+        if (pid == (uint)Environment.ProcessId) return false;
+        var sb = new System.Text.StringBuilder(64); GetClassName(h, sb, 64);
+        if (sb.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        if (Forms.Screen.FromHandle(h).Bounds != target) return false;
+        GetWindowRect(h, out var r);
+        bool covers = r.L <= target.Left && r.T <= target.Top && r.R >= target.Right && r.B >= target.Bottom;
+        if (covers)
+        {
+            // окно без заголовка во весь экран — точно полноэкранное; с заголовком (Firefox так делает) —
+            // если оно не просто развёрнуто (развёрнутое закрывает весь экран только при скрытой панели задач)
+            bool caption = (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000;
+            if (!caption || !IsZoomed(h) || !TaskbarAutoHide()) return true;
+            return foreground && SHQueryUserNotificationState(out var s2) == 0 && s2 is 2 or 3;
+        }
+        // полноэкранный Direct3D без «честного» размера окна
+        return foreground && SHQueryUserNotificationState(out var s3) == 0 && s3 == 3;
+    }
+
+    readonly ShakeCursor shake = new();
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int cbSize, flags; public IntPtr hCursor; public POINTI pt; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO ci);
+    [StructLayout(LayoutKind.Sequential)] struct RECTC { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetClipCursor(out RECTC r);
+
+    static readonly HashSet<string> VideoApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "firefox", "chrome", "msedge", "opera", "opera_gx", "brave", "browser", "vivaldi", "yandex", "arc", "zen", "librewolf", "waterfox",
+        "vlc", "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64", "potplayermini", "potplayermini64", "mpv", "wmplayer", "video.ui", "telegram", "discord"
+    };
+
+    /// Курсор не трогаем в играх: курсор спрятан или заперт в окне, полноэкранный Direct3D,
+    /// или на весь монитор открыто что-то кроме браузера/видеоплеера. Полноэкранное видео в браузере — можно.
+    bool ShakeBlocked()
+    {
+        try
+        {
+            var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+            if (GetCursorInfo(ref ci) && (ci.flags & 1) == 0) return true;            // курсор скрыт
+            if (GetClipCursor(out var c))
+            {
+                var v = Forms.SystemInformation.VirtualScreen;
+                if (c.L > v.Left || c.T > v.Top || c.R < v.Right || c.B < v.Bottom) return true;   // курсор заперт в окне игры
+            }
+            if (SHQueryUserNotificationState(out var q) == 0 && q == 3) return true;          // эксклюзивный полноэкранный Direct3D
+            var fg = GetForegroundWindow();
+            if (fg != IntPtr.Zero && fg != hwnd)
+            {
+                GetWindowRect(fg, out var r);
+                var m = Forms.Screen.FromHandle(fg).Bounds;
+                if (r.L <= m.Left && r.T <= m.Top && r.R >= m.Right && r.B >= m.Bottom)
+                {
+                    GetWindowThreadProcessId(fg, out var pid);
+                    string name = "";
+                    try { using var pr = System.Diagnostics.Process.GetProcessById((int)pid); name = pr.ProcessName; } catch { }
+                    if (!VideoApps.Contains(name)) return true;                            // на весь экран, но не браузер/плеер — скорее игра
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
     IntPtr MouseHook(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        if (nCode >= 0 && wParam == (IntPtr)0x200 && cfg.ShakeToFind)
+        {
+            try { var m = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam); shake.Feed(m.X, m.Y); } catch { }
+        }
         // только нажатия: левая, правая, средняя кнопка
         if (nCode >= 0 && st == St.Open && (wParam == (IntPtr)0x201 || wParam == (IntPtr)0x204 || wParam == (IntPtr)0x207))
         {
@@ -1665,7 +1742,8 @@ public partial class IslandWindow : Window
         ImageSource? res = null;
         try
         {
-            using var ic = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            // .ico берём как есть (в хорошем размере), у программ — их собственный значок
+            using var ic = path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) ? new System.Drawing.Icon(path, 48, 48) : System.Drawing.Icon.ExtractAssociatedIcon(path);
             if (ic != null) { var bs = Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); bs.Freeze(); res = bs; }
         }
         catch { }
@@ -1678,7 +1756,7 @@ public partial class IslandWindow : Window
         Quick.Children.Clear();
         foreach (var c in cfg.Commands.Where(x => !x.Hidden).Take(10))
         {
-            var cc = c; var ico = IconOf(c.Path);
+            var cc = c; var ico = IconOf(string.IsNullOrEmpty(c.Icon) ? c.Path : c.Icon);
             var btn = new Button { Style = (Style)FindResource("Flat"), Width = 46, Height = 46, Margin = new Thickness(2), ToolTip = c.Name };
             btn.Content = ico != null ? new System.Windows.Controls.Image { Source = ico, Width = 30, Height = 30 }
                                       : new TextBlock { Text = c.Name.Length > 0 ? c.Name[..1].ToUpper() : "?", FontSize = 18, FontWeight = FontWeights.SemiBold };
